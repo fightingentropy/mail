@@ -3,9 +3,9 @@
 #
 # Reads Mail's Google OAuth client (oauth-client.json) and each Gmail
 # account's refresh token from the login Keychain, and stores them as the
-# Worker's GOOGLE_CLIENT and ACCOUNTS secrets. Nothing is printed or written
-# to disk. macOS asks once per account before handing out a Keychain item.
-# iCloud accounts are skipped: the web version reads Gmail only.
+# Worker's GOOGLE_CLIENT and ACCOUNTS secrets; for an iCloud account, its
+# IMAP user name and app-specific password. Nothing is printed or written to
+# disk. macOS asks once per account before handing out a Keychain item.
 #
 # Run it again after adding an account on the Mac or signing in again.
 set -euo pipefail
@@ -35,13 +35,15 @@ for email in emails:
         print(f"  {email}: no Keychain item (or access refused), skipped")
         continue
     if token.startswith("{"):
-        print(f"  {email}: iCloud, skipped")
+        login = json.loads(token)
+        accounts.append({"email": email, "icloud": {"user": login["user"], "password": login["password"]}})
+        print(f"  {email}: iCloud, added")
         continue
     accounts.append({"email": email, "refresh_token": token})
     print(f"  {email}: Gmail, added")
 
 if not accounts:
-    sys.exit("No Gmail accounts to add.")
+    sys.exit("No accounts to add.")
 
 def put(name, value):
     body = json.dumps({"name": name, "type": "secret_text", "text": value})
