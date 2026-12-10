@@ -1,0 +1,28 @@
+{
+  "name": "mail-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite build && wrangler dev --experimental-new-config --persist-to .cloudflare/state",
+    "db:migrate:local": "wrangler d1 migrations apply mail-db --local --persist-to .cloudflare/state",
+    "db:migrate:remote": "cf d1 migrations apply ad4f83aa-4207-42da-8e07-dc0bd44f4a55 --dir migrations",
+    "check": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
+    "test": "bun test worker",
+    "build": "bun run check && vite build && wrangler build --experimental-new-config --experimental-cf-build-output",
+    "deploy": "bun run build && cf deploy --prebuilt",
+    "deploy:dry-run": "bun run build && cf deploy --prebuilt --dry-run",
+    "accounts": "scripts/import-accounts.sh"
+  },
+  "dependencies": {
+    "jose": "^6.2.18"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261121.1",
+    "@types/bun": "latest",
+    "cf": "1.0.0",
+    "typescript": "^7.0.2",
+    "vite": "7",
+    "wrangler": "4.172.0"
+  }
+}

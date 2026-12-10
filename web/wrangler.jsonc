@@ -1,0 +1,13 @@
+{
+  // Builds and deploys use cloudflare.config.ts + wrangler.config.ts. This file only names
+  // the Worker for `wrangler secret put` (scripts/import-accounts.sh); keep it in step.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mail",
+  "account_id": "9349e7e9527ec0aad29368255a686ec4",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-07-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "mail-db", "database_id": "ad4f83aa-4207-42da-8e07-dc0bd44f4a55", "migrations_dir": "migrations" }
+  ]
+}

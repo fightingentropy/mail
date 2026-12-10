@@ -200,6 +200,16 @@ Try it without a Google account:
 mail --demo
 ```
 
+## On the web
+
+[`web/`](web/README.md) is the same client in a browser, at a domain of your
+own behind Cloudflare Access: a Worker keeps the last 90 days in D1 and syncs
+every minute, and the page has the window's sidebar, list, reader, search,
+triage, compose and shortcuts, on a phone too. `bun run accounts` in `web/`
+hands it the Gmail accounts the Mac is signed in to. Unlike the Mac app,
+the web version keeps your mail and tokens on Cloudflare, under your
+Cloudflare account.
+
 ## For agents
 
 ```bash
@@ -276,7 +286,8 @@ keyboard handling gets checked without a person at the keyboard.
 ## Privacy
 
 Your mail stays on your Mac and with Google. Mail has no server, no
-analytics and no telemetry. Profile photos are saved next to the database.
+analytics and no telemetry. The optional [web version](web/README.md) is
+the exception: it keeps a copy on Cloudflare, under your own account. Profile photos are saved next to the database.
 The database lives in
 `~/Library/Application Support/org.erlin.mail/`; delete that folder and the
 Keychain item (`security delete-generic-password -s org.erlin.mail`) to

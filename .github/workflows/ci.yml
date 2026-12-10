@@ -40,3 +40,19 @@ jobs:
           cargo build --locked
           target/aarch64-apple-darwin/debug/mail --demo --demo-keys "j e cmd+k text:seat" --screenshot "$RUNNER_TEMP/window.png"
           test -s "$RUNNER_TEMP/window.png"
+
+  web:
+    name: Web version checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Types
+        run: bun run check
+      - name: Tests
+        run: bun test worker
