@@ -73,11 +73,13 @@ export function invalidAddresses(list: string): string[] {
   return splitAddressList(list).filter((entry) => !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(splitAddress(entry)[1]));
 }
 
-export function toRfc5322(draft: DraftInput, from: string): string {
+/** `extra` are whole header lines to add, such as Date and Message-ID for iCloud, which adds neither. */
+export function toRfc5322(draft: DraftInput, from: string, extra: string[] = []): string {
   const headers = [`From: ${addressHeader(from)}`];
   if (draft.to.trim()) headers.push(`To: ${addressHeader(draft.to)}`);
   if (draft.cc.trim()) headers.push(`Cc: ${addressHeader(draft.cc)}`);
   headers.push(`Subject: ${encodeText(oneLine(draft.subject))}`);
+  headers.push(...extra.map(oneLine));
   if (draft.inReplyTo) headers.push(`In-Reply-To: ${oneLine(draft.inReplyTo)}`);
   if (draft.references) headers.push(`References: ${oneLine(draft.references)}`);
   headers.push('MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64');

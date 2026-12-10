@@ -8,6 +8,10 @@ import type { Account, DraftInput, Thread } from '../src/api';
 import { invalidAddresses, toRfc5322 } from './compose';
 import { DEMO_ACCOUNTS, DemoGmail, isDemoUnsubscribe } from './demo';
 import { Gmail, GmailError, type Client, type Draft, type GmailApi } from './gmail';
+import * as icloud from './icloud';
+import { Refusal } from './icloud-index';
+import { ImapError } from './imap';
+import { SmtpError } from './smtp';
 import { base64urlBytes, bytesBase64url, parseMessage, render, type StoredPart } from './mime';
 import { PAGE, Store } from './store';
 import { ensureAccounts, record, syncAccount } from './sync';
@@ -23,7 +27,7 @@ interface Env {
   DEMO?: string;
   /** Secret: {"client_id", "client_secret"} of the Mac app's Google OAuth client. */
   GOOGLE_CLIENT?: string;
-  /** Secret: [{"email", "refresh_token"}], from scripts/import-accounts.sh. */
+  /** Secret: [{"email", "refresh_token"} or {"email", "icloud": {"user", "password"}}], from scripts/import-accounts.sh. */
   ACCOUNTS?: string;
 }
 
@@ -64,12 +68,18 @@ async function identity(req: Request, env: Env): Promise<string | null> {
 
 const demo = (env: Env) => env.DEMO === 'true';
 
-function configured(env: Env): { email: string; refresh_token: string }[] {
+interface Configured {
+  email: string;
+  refresh_token?: string;
+  icloud?: icloud.Login;
+}
+
+function configured(env: Env): Configured[] {
   if (demo(env)) return DEMO_ACCOUNTS.map((email) => ({ email, refresh_token: '' }));
   if (!env.ACCOUNTS) return [];
   try {
-    const list = JSON.parse(env.ACCOUNTS) as { email: string; refresh_token: string }[];
-    return list.filter((a) => a.email && a.refresh_token);
+    const list = JSON.parse(env.ACCOUNTS) as Configured[];
+    return list.filter((a) => a.email && (a.refresh_token || (a.icloud?.user && a.icloud.password)));
   } catch {
     throw new HttpError(500, 'The ACCOUNTS secret is not valid JSON.');
   }
@@ -78,7 +88,7 @@ function configured(env: Env): { email: string; refresh_token: string }[] {
 function gmailFor(env: Env, email: string, spend?: (units: number) => void): GmailApi {
   if (demo(env)) return new DemoGmail(email);
   const account = configured(env).find((a) => a.email === email);
-  if (!account) throw new HttpError(404, `No account ${email}.`);
+  if (!account?.refresh_token) throw new HttpError(404, `No Gmail account ${email}.`);
   if (!env.GOOGLE_CLIENT) throw new HttpError(503, 'The GOOGLE_CLIENT secret is missing.');
   return new Gmail(email, account.refresh_token, JSON.parse(env.GOOGLE_CLIENT) as Client, spend);
 }
@@ -100,11 +110,21 @@ function accountParam(env: Env, value: string | null): string {
   return value;
 }
 
+/** The iCloud sign-in for an account, or undefined for Gmail. */
+function icloudLogin(env: Env, email: string): icloud.Login | undefined {
+  return demo(env) ? undefined : configured(env).find((a) => a.email === email)?.icloud;
+}
+
 async function syncAll(env: Env, ms: number) {
   const emails = configured(env).map((a) => a.email);
   await ensureAccounts(env.DB, emails);
   const deadline = Date.now() + ms;
-  return Promise.all(emails.map((email) => syncAccount(env.DB, email, gmailFor(env, email), deadline)));
+  return Promise.all(
+    emails.map((email) => {
+      const login = icloudLogin(env, email);
+      return login ? icloud.syncIcloud(env.DB, email, login, deadline) : syncAccount(env.DB, email, gmailFor(env, email), deadline);
+    }),
+  );
 }
 
 // ---- API -------------------------------------------------------------------
@@ -183,6 +203,11 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, path: string):
   if (path === '/api/modify' && req.method === 'POST') {
     const { account, threads, add = [], remove = [] } = await body<{ account: string; threads: string[]; add?: string[]; remove?: string[] }>();
     const email = accountParam(env, account);
+    const login = icloudLogin(env, email);
+    if (login) {
+      for (const id of threads.slice(0, 100)) await icloud.modifyThread(env.DB, email, login, id, add, remove);
+      return json({ ok: true });
+    }
     const gmail = interactive(env, ctx, email);
     for (const id of threads.slice(0, 100)) {
       await gmail.modifyThread(id, add, remove);
@@ -194,6 +219,11 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, path: string):
   if (path === '/api/trash' && req.method === 'POST') {
     const { account, threads, undo } = await body<{ account: string; threads: string[]; undo?: boolean }>();
     const email = accountParam(env, account);
+    const login = icloudLogin(env, email);
+    if (login) {
+      for (const id of threads.slice(0, 100)) await (undo ? icloud.untrashThread : icloud.trashThread)(env.DB, email, login, id);
+      return json({ ok: true });
+    }
     const gmail = interactive(env, ctx, email);
     for (const id of threads.slice(0, 100)) {
       if (undo) {
@@ -218,7 +248,12 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, path: string):
     const part = stored?.parts.find((p) => p.partId === q.get('part'));
     if (!stored || !part) throw new HttpError(404, 'No such attachment.');
     let data = part.data;
-    if (!data && part.attachmentId) {
+    const login = icloudLogin(env, account);
+    if (!data && login && part.attachmentId?.startsWith('icloud:')) {
+      const bytes = await icloud.attachment(env.DB, account, login, messageId, part.attachmentId.slice('icloud:'.length));
+      if (!bytes) throw new HttpError(404, 'iCloud no longer has this attachment.');
+      data = bytesBase64url(bytes);
+    } else if (!data && part.attachmentId) {
       const gmail = interactive(env, ctx, account);
       try {
         data = await gmail.attachment(messageId, part.attachmentId);
@@ -252,8 +287,9 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, path: string):
     const messageId = q.get('message') ?? '';
     const stored = await store.message(account, messageId);
     if (!stored) throw new HttpError(404, 'That draft is gone.');
-    const draft = (await interactive(env, ctx, account).drafts()).find((d) => d.messageId === messageId);
-    if (!draft) throw new HttpError(404, 'That draft is gone.');
+    // An iCloud draft is known by its Message-ID.
+    const draft = icloudLogin(env, account) ? { id: stored.messageId } : (await interactive(env, ctx, account).drafts()).find((d) => d.messageId === messageId);
+    if (!draft?.id) throw new HttpError(404, 'That draft is gone.');
     const thread = await store.thread(account, stored.threadId);
     const answered = thread.filter((m) => m.id !== stored.id && !m.labels.includes('DRAFT')).pop();
     const input: DraftInput = {
@@ -277,9 +313,12 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, path: string):
     const bad = invalidAddresses(`${draft.to}, ${draft.cc}`);
     if (bad.length) throw new HttpError(400, `Not an address: ${bad.join(', ')}`);
     if (draft.body.length > 1_000_000) throw new HttpError(400, 'That message is too long.');
-    const gmail = interactive(env, ctx, email);
     const account = await env.DB.prepare('SELECT name FROM accounts WHERE email = ?').bind(email).first<{ name: string | null }>();
-    const raw = bytesBase64url(new TextEncoder().encode(toRfc5322(draft, account?.name ? `${account.name} <${email}>` : email)));
+    const from = account?.name ? `${account.name} <${email}>` : email;
+    const login = icloudLogin(env, email);
+    if (login) return json(await icloud.saveDraft(env.DB, email, login, draft, from));
+    const gmail = interactive(env, ctx, email);
+    const raw = bytesBase64url(new TextEncoder().encode(toRfc5322(draft, from)));
     let saved: Draft;
     if (draft.draftId) {
       try {
@@ -296,6 +335,11 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, path: string):
 
   if (path === '/api/draft' && req.method === 'DELETE') {
     const account = accountParam(env, q.get('account'));
+    const login = icloudLogin(env, account);
+    if (login) {
+      await icloud.deleteDraft(env.DB, account, login, q.get('id') ?? '');
+      return json({ ok: true });
+    }
     try {
       await interactive(env, ctx, account).deleteDraft(q.get('id') ?? '');
     } catch (e) {
@@ -310,6 +354,8 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, path: string):
     // The page sends only after you confirm who it goes to.
     const { account, draftId, draftMessageId } = await body<{ account: string; draftId: string; draftMessageId?: string }>();
     const email = accountParam(env, account);
+    const login = icloudLogin(env, email);
+    if (login) return json(await icloud.sendDraft(env.DB, email, login, draftId));
     const gmail = interactive(env, ctx, email);
     const sent = await gmail.sendDraft(draftId);
     // Sent shows it now; a failure here only waits for the next sync.
@@ -346,6 +392,8 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, path: string):
 function failure(e: unknown): Response {
   if (e instanceof HttpError) return json({ error: e.message }, e.status);
   if (e instanceof GmailError) return json({ error: `Gmail: ${e.message}` }, e.quota ? 429 : 502);
+  if (e instanceof Refusal) return json({ error: e.message }, 400);
+  if (e instanceof icloud.IcloudError || e instanceof ImapError || e instanceof SmtpError) return json({ error: `iCloud: ${e.message}` }, 502);
   console.error(e);
   return json({ error: e instanceof Error ? e.message : 'Something went wrong.' }, 500);
 }

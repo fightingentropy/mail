@@ -52,15 +52,16 @@ export function fromRow(row: MessageRow): StoredMessage {
 export class Store {
   constructor(readonly db: D1Database) {}
 
-  upsert(account: string, m: StoredMessage): D1PreparedStatement {
+  /** `locations` is iCloud's: where the message's copies are. */
+  upsert(account: string, m: StoredMessage, locations?: unknown): D1PreparedStatement {
     return this.db
       .prepare(
-        `INSERT INTO messages (account, id, thread_id, date, from_addr, to_addr, cc, subject, snippet, labels, body_text, html, parts, has_attachment, message_id, refs, unsubscribe)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+        `INSERT INTO messages (account, id, thread_id, date, from_addr, to_addr, cc, subject, snippet, labels, body_text, html, parts, has_attachment, message_id, refs, unsubscribe, locations)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
          ON CONFLICT (account, id) DO UPDATE SET thread_id = excluded.thread_id, date = excluded.date, from_addr = excluded.from_addr,
            to_addr = excluded.to_addr, cc = excluded.cc, subject = excluded.subject, snippet = excluded.snippet, labels = excluded.labels,
            body_text = excluded.body_text, html = excluded.html, parts = excluded.parts, has_attachment = excluded.has_attachment,
-           message_id = excluded.message_id, refs = excluded.refs, unsubscribe = excluded.unsubscribe`,
+           message_id = excluded.message_id, refs = excluded.refs, unsubscribe = excluded.unsubscribe, locations = excluded.locations`,
       )
       .bind(
         account,
@@ -80,6 +81,7 @@ export class Store {
         m.messageId,
         m.references,
         m.unsubscribe ? JSON.stringify(m.unsubscribe) : null,
+        locations === undefined ? null : JSON.stringify(locations),
       );
   }
 

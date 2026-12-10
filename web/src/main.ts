@@ -242,7 +242,7 @@ function toggleSetting(key: keyof Settings) {
 function setScope(email: string, reload = true) {
   scope = email;
   localStorage.setItem('mail.scope', scope);
-  if (label.startsWith('Label_') || !VIEWS.some((v) => v.id === label)) label = 'INBOX';
+  if (!VIEWS.some((v) => v.id === label)) label = 'INBOX';
   renderSidebar();
   if (reload) {
     selected = 0;
@@ -289,6 +289,11 @@ function closePopup() {
 
 // ---- List ----------------------------------------------------------------------
 
+/** Your own labels (Gmail's) or folders (iCloud's), as opposed to INBOX, UNREAD and the like. */
+function isUserLabel(account: string, id: string) {
+  return !!state.labels[account]?.some((l) => l.id === id && l.type === 'user');
+}
+
 function labelName(account: string, id: string) {
   return state.labels[account]?.find((l) => l.id === id)?.name ?? id;
 }
@@ -314,8 +319,7 @@ function renderList() {
     threads
       .map((t, i) => {
         const chips = t.labels
-          .filter((l) => l.startsWith('Label_') || (!/^[A-Z_]+$/.test(l) && l !== label))
-          .filter((l) => l !== label)
+          .filter((l) => isUserLabel(t.account, l) && l !== label)
           .map((l) => `<span class="chip">${esc(labelName(t.account, l))}</span>`)
           .join('');
         const who = t.senders.slice(-3).join(', ') || '(nobody)';
@@ -354,7 +358,7 @@ function contextMenu(anchor: HTMLElement) {
   if (!t) return;
   popup(anchor, [
     { label: 'Archive', keys: 'e', run: () => archive() },
-    { label: 'Move to Trash', keys: '#', run: () => trash() },
+    { label: 'Move to Trash', keys: '⌘⌫', run: () => trash() },
     { label: t.unread ? 'Mark as read' : 'Mark as unread', keys: 'u', run: () => toggleUnread() },
     { label: t.starred ? 'Unstar' : 'Star', keys: 's', run: () => toggleStar() },
     { label: 'Label…', keys: 'l', run: () => labelPicker() },
@@ -422,7 +426,7 @@ function renderReader() {
   }
   const t = open;
   const only = t.messages.length === 1;
-  const userLabels = t.labels.filter((l) => !/^[A-Z_]+$/.test(l) || l.startsWith('Label_')).map((l) => `<span class="chip">${esc(labelName(t.account, l))}</span>`);
+  const userLabels = t.labels.filter((l) => isUserLabel(t.account, l)).map((l) => `<span class="chip">${esc(labelName(t.account, l))}</span>`);
   const unsub = [...t.messages].reverse().find((m) => m.unsubscribe);
   reader.innerHTML = `
     <header class="reader-head">
@@ -1057,7 +1061,7 @@ interface Command {
 function commands(): Command[] {
   const list: Command[] = [
     { name: 'Archive', keys: 'e', run: archive },
-    { name: 'Move to Trash', keys: '#', run: trash },
+    { name: 'Move to Trash', keys: '⌘⌫', run: trash },
     { name: 'Mark read or unread', keys: 'u', run: toggleUnread },
     { name: 'Star or unstar', keys: 's', run: toggleStar },
     { name: 'Label', keys: 'l', run: labelPicker },
@@ -1134,13 +1138,13 @@ function shortcutsHelp() {
     ['j  k  ↓  ↑', 'Next and previous conversation'],
     ['Enter  o', 'Open'],
     ['Esc', 'Close'],
-    ['e', 'Archive'],
-    ['#  Delete', 'Move to Trash'],
-    ['u', 'Mark read or unread'],
-    ['s', 'Star or unstar'],
+    ['e  ⌃⌘A', 'Archive'],
+    ['#  ⌘⌫  Delete', 'Move to Trash'],
+    ['u  ⇧⌘U', 'Mark read or unread'],
+    ['s  ⇧⌘L', 'Star or unstar'],
     ['l', 'Add or remove a label'],
-    ['z', 'Undo'],
-    ['r  a  f  c', 'Reply, reply all, forward, new message'],
+    ['z  ⌘Z', 'Undo'],
+    ['r  a  f  c  ⌘R  ⇧⌘R', 'Reply, reply all, forward, new message'],
     ['⌘K  /', 'Search'],
     ['Space', 'Scroll the conversation'],
     ['v', 'Switch a message between its original look and text'],
@@ -1212,7 +1216,27 @@ function onKey(e: KeyboardEvent) {
     }
     return;
   }
-  if (cmd || e.altKey) return;
+  // The Mac app's chords, where the browser lets a page have them.
+  if (cmd && !e.altKey) {
+    const key = k.toLowerCase();
+    const chords: [boolean, () => void][] = [
+      [k === 'Backspace' || k === 'Delete', trash],
+      [e.ctrlKey && e.metaKey && key === 'a', archive],
+      [e.shiftKey && key === 'u', toggleUnread],
+      [e.shiftKey && key === 'l', toggleStar],
+      [!e.shiftKey && key === 'z', runUndo],
+      // Only with a conversation open, so ⌘R still reloads the page otherwise.
+      [!!open && !e.shiftKey && key === 'r', () => reply(false)],
+      [!!open && e.shiftKey && key === 'r', () => reply(true)],
+    ];
+    const chord = chords.find(([match]) => match);
+    if (chord) {
+      e.preventDefault();
+      chord[1]();
+    }
+    return;
+  }
+  if (e.altKey) return;
 
   if (prefix && Date.now() - prefix.at < 1000 && prefix.key === 'g') {
     prefix = undefined;

@@ -7,7 +7,7 @@ in a browser and on a phone.
 ## How it works
 
 ```
-page (src/)  →  Worker (worker/)  →  Gmail API
+page (src/)  →  Worker (worker/)  →  Gmail API, or iCloud over IMAP/SMTP
                      │
                   D1 + FTS5   ← cron sync every minute
 ```
@@ -37,7 +37,14 @@ page (src/)  →  Worker (worker/)  →  Gmail API
   each account's refresh token, stored as the Worker secrets
   `GOOGLE_CLIENT` and `ACCOUNTS`. Unlike the Mac app, this means your mail
   and those tokens live on Cloudflare (your account's D1 and secrets).
-  iCloud accounts are not supported here.
+- **iCloud** (`worker/icloud.ts`, ported from mail-core's) reads and files
+  over IMAP and sends over SMTP, through the Workers socket API, with the
+  account's app-specific password from the same `ACCOUNTS` secret. Folders
+  show as labels as in the Mac app (Inbox, Sent, Drafts, Trash, Junk; your
+  own folders as labels; Archive is having none). Each sync asks the folders
+  for their STATUS and reads their headers again only when one changed;
+  where each message's copies are is kept in D1, so archiving, trashing and
+  labelling know what to move. Attachments are read from iCloud when opened.
 
 ## Connecting accounts
 
@@ -47,9 +54,9 @@ On the Mac, with Mail signed in:
 bun run accounts
 ```
 
-It reads the OAuth client and each Gmail account's refresh token from the
-Keychain (macOS asks once per account) and sets the secrets without printing
-them. Run it again after adding an account or signing in again on the Mac.
+It reads the OAuth client and each Gmail account's refresh token, and each
+iCloud account's app-specific password, from the Keychain (macOS asks once
+per account) and sets the secrets without printing them. Run it again after adding an account or signing in again on the Mac.
 To disconnect the web version, delete the secrets
 (`cf workers secrets delete ACCOUNTS --worker mail --force`); signing out on
 the Mac (`mail auth` again, or revoking the app at

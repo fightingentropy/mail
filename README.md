@@ -206,7 +206,7 @@ mail --demo
 own behind Cloudflare Access: a Worker keeps the last 90 days in D1 and syncs
 every minute, and the page has the window's sidebar, list, reader, search,
 triage, compose and shortcuts, on a phone too. `bun run accounts` in `web/`
-hands it the Gmail accounts the Mac is signed in to. Unlike the Mac app,
+hands it the Gmail and iCloud accounts the Mac is signed in to. Unlike the Mac app,
 the web version keeps your mail and tokens on Cloudflare, under your
 Cloudflare account.
 
