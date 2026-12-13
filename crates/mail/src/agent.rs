@@ -1,4 +1,4 @@
-//! One-shot JSON tools for coding agents such as Claude Code and Codex.
+//! JSON tools for reading mail and saving drafts from the command line.
 //!
 //! `mail agent tools` describes the tools; `mail agent call <tool> '<json>'`
 //! runs one and prints a JSON result. Each call opens the database read-only,

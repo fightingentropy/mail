@@ -1,32 +1,20 @@
-# Mail: design
+# How Mail works
 
-Mail is a fast native email client for Apple Silicon Macs. It keeps a local
-copy of one Gmail account in SQLite, so reading and searching work offline and
-finish in milliseconds. One binary holds the desktop app, a command line and a
-one-shot JSON CLI for coding agents.
+I wrote the first version for a single Gmail account. The Mac app now
+handles multiple Gmail and iCloud accounts, with a shared inbox and
+separate credentials. There’s also an [optional web app](../web/README.md).
 
-This document records the decisions made before most of the code. It is short
-on purpose; the code and its comments carry the details.
-
-## Goals
-
-- **Fast.** Every view comes from local SQLite. The network only syncs.
-- **Keyboard first.** Triage (archive, trash, label, open, reply) without the mouse.
-- **Offline.** Read and search the last 90 days with no connection.
-- **Agent-friendly, safely.** Claude Code or Codex can search and read mail
-  through `mail agent call …`. Agents can never send mail, and nothing runs
-  in the background when the app is closed.
-- **Small and readable.** Plain Rust, few dependencies, no framework magic.
-
-Not goals for v1: non-Gmail providers, HTML rendering in the window (the browser shows a message's HTML on request), calendar or
-contacts, a hosted service of any kind.
+I wanted search and keyboard shortcuts to work offline. The window,
+command line and [JSON tools](#agent-cli) read from the same SQLite
+database. The window syncs while it’s open. Once you quit, the next
+sync waits until you reopen Mail or run `mail sync`.
 
 ## Architecture
 
 ```
 ┌──────────────────────────── mail (one binary) ────────────────────────────┐
 │ command line   auth · sync · search · thread · labels · status            │
-│ agent CLI      mail agent tools | call <tool> '<json>'   (read-only)      │
+│ agent CLI      mail agent tools | call <tool> '<json>'   (one call)       │
 │ window         egui/eframe, keyboard triage, background sync              │
 └──────────────────────────────────┬────────────────────────────────────────┘
                                    │
