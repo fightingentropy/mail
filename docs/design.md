@@ -502,6 +502,11 @@ the hot paths: `cargo test -p mail-core --release -- --ignored scale_timings --n
 | Word search (CLI) | 3.8 ms | 2.5 ms |
 | Database | 43.2 MB | 7.5 MB |
 
+Another times an iCloud sync that finds nothing new, on 1,500 messages and a
+test server: `cargo test -p mail-core --release -- --ignored quiet_icloud_sync --nocapture`.
+It reads 0.8 KB from iCloud, down from 556 KB. [PERF.md](../PERF.md) has the
+details.
+
 On my real mailbox (454 messages): search 0.5–1.8 ms, incremental sync
 0.2–0.5 s, database 6.6 MB (was 16.8 MB). The first sync is bound by Gmail's
 quota, not by Mail: 285 s for 90 days. A resync after expired history went
