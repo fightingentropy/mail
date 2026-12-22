@@ -539,6 +539,12 @@ fn labels_that_did_not_change_are_not_written_again() {
     store.set_labels(account, [("m1", &inbox[..])]).unwrap();
     let m1 = store.message(account, "m1").unwrap().unwrap();
     assert_eq!(m1.label_ids, ["INBOX"]);
+    let renamed = [Label {
+        name: "Inbox".into(),
+        ..listed[0].clone()
+    }];
+    store.replace_labels(account, &renamed).unwrap();
+    assert_eq!(store.labels(account).unwrap(), renamed);
     store.replace_labels(account, &[]).unwrap();
     assert!(store.labels(account).unwrap().is_empty());
 }

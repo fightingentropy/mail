@@ -25,7 +25,7 @@ pub(super) struct Mail {
 pub(super) struct Folder {
     name: &'static str,
     pub uid_validity: u32,
-    mail: Vec<Mail>,
+    pub mail: Vec<Mail>,
     /// Goes up whenever a test may have changed the folder.
     modseq: u64,
 }

@@ -604,6 +604,27 @@ fn a_folder_that_did_not_change_is_not_read_again() {
 }
 
 #[test]
+fn a_removed_message_or_another_day_makes_a_folder_read_again() {
+    let server = Server::new(vec![("INBOX", 7, vec![mail(1, "<a@x>"), mail(2, "<b@x>")])]);
+    let client = server.client(ME);
+    assert_eq!(listing(&client).len(), 2);
+
+    // The change counter need not go up when mail is removed.
+    server.0.lock().unwrap().folders[0].mail.remove(0);
+    assert_eq!(listing(&client).len(), 1);
+
+    // Another first day to ask for, as after midnight.
+    server.take_log();
+    client.message_ids("newer_than:30d", None).unwrap();
+    assert!(
+        server
+            .take_log()
+            .iter()
+            .any(|asked| asked.starts_with("UID SEARCH"))
+    );
+}
+
+#[test]
 fn headers_left_out_of_a_listing_are_asked_for_again() {
     let server = Server::new(vec![("INBOX", 7, vec![mail(1, "<a@x>")])]);
     server.0.lock().unwrap().mute = vec![1];
