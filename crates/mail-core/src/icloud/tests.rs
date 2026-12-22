@@ -5,12 +5,12 @@ use imap_proto::NameAttribute;
 use super::{
     attachment_id,
     folders::{self, Folder, Role, decode_utf7},
-    index::{self, Index, Location, Step},
+    index::{self, Index, Known, Location, Step},
     mime, parse_attachment_id,
     server::{Mail, Server},
 };
 use crate::{
-    gmail::parse_message,
+    gmail::{GmailApi, parse_message},
     store::Store,
     sync::{SyncOptions, sync},
 };
@@ -54,6 +54,13 @@ fn at(folder: usize, uid: u32) -> Location {
         seen: true,
         flagged: false,
     }
+}
+
+/// Adds a copy given its headers, as a first listing does.
+fn add(index: &mut Index, at: Location, headers: &[u8], date: i64) {
+    let folder = index.folders[at.folder].name.clone();
+    let copy = (folder.as_str(), at.uid_validity, at.uid);
+    index.add(at, &Known::read(copy, Some(headers), date, ME));
 }
 
 fn headers(message_id: &str, extra: &str) -> Vec<u8> {
@@ -105,9 +112,9 @@ fn copies_with_one_message_id_are_one_message_with_both_labels() {
         seen: false,
         ..at(INBOX, 11)
     };
-    index.add(unread, &headers("<a@x>", ""), 1_000, ME);
-    index.add(at(SENT, 3), &headers("<a@x>", ""), 900, ME);
-    index.add(at(ARCHIVE, 5), &headers("<b@x>", ""), 2_000, ME);
+    add(&mut index, unread, &headers("<a@x>", ""), 1_000);
+    add(&mut index, at(SENT, 3), &headers("<a@x>", ""), 900);
+    add(&mut index, at(ARCHIVE, 5), &headers("<b@x>", ""), 2_000);
 
     assert_eq!(index.entries.len(), 2);
     let both = &index.entries[&index::key("<a@x>")];
@@ -120,24 +127,24 @@ fn copies_with_one_message_id_are_one_message_with_both_labels() {
 #[test]
 fn a_reply_joins_the_thread_of_the_message_it_answers() {
     let mut index = mailbox();
-    index.add(at(INBOX, 1), &headers("<first@x>", ""), 1, ME);
-    index.add(
+    add(&mut index, at(INBOX, 1), &headers("<first@x>", ""), 1);
+    add(
+        &mut index,
         at(SENT, 2),
         &headers(
             "<second@x>",
             "In-Reply-To: <first@x>\r\nReferences: <first@x>",
         ),
         2,
-        ME,
     );
-    index.add(
+    add(
+        &mut index,
         at(INBOX, 3),
         &headers(
             "<third@x>",
             "In-Reply-To: <second@x>\r\nReferences: <first@x>\r\n <second@x>",
         ),
         3,
-        ME,
     );
     let thread = index::key("<first@x>");
     assert_eq!(index.entries[&thread].thread_id, thread);
@@ -147,8 +154,8 @@ fn a_reply_joins_the_thread_of_the_message_it_answers() {
 #[test]
 fn only_mail_outside_trash_and_junk_is_listed() {
     let mut index = mailbox();
-    index.add(at(TRASH, 1), &headers("<gone@x>", ""), 1, ME);
-    index.add(at(INBOX, 2), &headers("<here@x>", ""), 2, ME);
+    add(&mut index, at(TRASH, 1), &headers("<gone@x>", ""), 1);
+    add(&mut index, at(INBOX, 2), &headers("<here@x>", ""), 2);
     let listed: Vec<&str> = index.listed().map(|entry| entry.id.as_str()).collect();
     assert_eq!(listed, [index::key("<here@x>")]);
 }
@@ -156,7 +163,7 @@ fn only_mail_outside_trash_and_junk_is_listed() {
 fn entry_in(locations: &[Location]) -> (Index, String) {
     let mut index = mailbox();
     for location in locations {
-        index.add(location.clone(), &headers("<m@x>", ""), 1, ME);
+        add(&mut index, location.clone(), &headers("<m@x>", ""), 1);
     }
     (index, index::key("<m@x>"))
 }
@@ -268,11 +275,11 @@ fn trash_and_back() {
     );
     // Your own mail goes back to Sent.
     let mut index = mailbox();
-    index.add(
+    add(
+        &mut index,
         at(TRASH, 13),
         b"Message-ID: <mine@x>\r\nFrom: Ana <ANA@icloud.com>\r\n\r\n",
         1,
-        ME,
     );
     let mine = &index.entries[&index::key("<mine@x>")];
     assert_eq!(
@@ -456,8 +463,8 @@ fn changing_one_thread_keeps_the_index_for_the_others() {
         },
     );
     let mut index = mailbox();
-    index.add(at(INBOX, 1), &headers("<a@x>", ""), 1, ME);
-    index.add(at(INBOX, 2), &headers("<b@x>", ""), 2, ME);
+    add(&mut index, at(INBOX, 1), &headers("<a@x>", ""), 1);
+    add(&mut index, at(INBOX, 2), &headers("<b@x>", ""), 2);
     let index = std::sync::Arc::new(index);
     client.cache.lock().unwrap().index = Some(index.clone());
 
@@ -477,6 +484,135 @@ fn mail(uid: u32, message_id: &str) -> Mail {
         headers: format!("Message-ID: {message_id}\r\nFrom: Bo <bo@example.org>\r\n"),
         day: 1,
     }
+}
+
+/// The IDs, threads and labels a listing gives, in order of ID.
+fn listing(client: &super::IcloudClient) -> Vec<(String, String, Vec<String>)> {
+    let page = client.message_ids("newer_than:90d", None).unwrap();
+    let mut listed: Vec<_> = page
+        .messages
+        .into_iter()
+        .map(|message| (message.id, message.thread_id, message.label_ids))
+        .collect();
+    listed.sort();
+    listed
+}
+
+#[test]
+fn a_later_listing_asks_only_for_the_flags_of_mail_it_knows() {
+    let server = Server::new(vec![
+        ("INBOX", 7, vec![mail(1, "<a@x>"), mail(2, "<b@x>")]),
+        ("Archive", 7, vec![mail(5, "<c@x>")]),
+        ("Deleted Messages", 7, Vec::new()),
+    ]);
+    let client = server.client(ME);
+    assert_eq!(listing(&client).len(), 3);
+    assert!(
+        server
+            .take_log()
+            .iter()
+            .all(|asked| !asked.ends_with("(UID FLAGS)"))
+    );
+
+    // One message is unread again, one was archived elsewhere, one is new.
+    {
+        let mut mailbox = server.0.lock().unwrap();
+        mailbox.folder("INBOX")[0].flags = "\\Flagged".into();
+        mailbox.folder("INBOX").remove(1);
+        mailbox.folder("Archive").push(mail(6, "<b@x>"));
+        mailbox.folder("INBOX").push(Mail {
+            headers: "Message-ID: <d@x>\r\nReferences: <a@x>\r\n".into(),
+            ..mail(9, "")
+        });
+    }
+    let again = listing(&client);
+    let asked: Vec<String> = server
+        .take_log()
+        .into_iter()
+        .filter(|asked| asked.starts_with("UID FETCH"))
+        .map(|asked| asked.split(" INTERNALDATE").next().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            "UID FETCH 1 (UID FLAGS)",
+            "UID FETCH 9 (UID FLAGS",
+            "UID FETCH 5 (UID FLAGS)",
+            "UID FETCH 6 (UID FLAGS",
+        ]
+    );
+    assert_eq!(
+        again,
+        listing(&server.client(ME)),
+        "as a new client lists it"
+    );
+    let labels = |id: &str| {
+        let id = index::key(id);
+        again
+            .iter()
+            .find(|listed| listed.0 == id)
+            .unwrap()
+            .2
+            .clone()
+    };
+    assert_eq!(labels("<a@x>"), ["INBOX", "UNREAD", "STARRED"]);
+    assert!(labels("<b@x>").is_empty(), "archived");
+}
+
+#[test]
+fn headers_are_read_again_once_a_folders_uids_are_reset() {
+    // The second time the server gives no UIDVALIDITY at all.
+    for (before, after) in [(7, 8), (0, 0)] {
+        let server = Server::new(vec![("INBOX", before, vec![mail(1, "<a@x>")])]);
+        let client = server.client(ME);
+        assert_eq!(listing(&client)[0].0, index::key("<a@x>"));
+
+        server.0.lock().unwrap().folders[0].uid_validity = after;
+        *server.0.lock().unwrap().folder("INBOX") = vec![mail(1, "<b@x>")];
+        assert_eq!(listing(&client)[0].0, index::key("<b@x>"));
+    }
+}
+
+#[test]
+fn a_folder_that_did_not_change_is_not_read_again() {
+    let server = Server::new(vec![
+        ("INBOX", 7, vec![mail(1, "<a@x>")]),
+        ("Archive", 7, vec![mail(5, "<c@x>")]),
+    ]);
+    let reads = || {
+        let log = server.take_log();
+        log.iter().filter(|asked| asked.starts_with("UID")).count()
+    };
+    let client = server.client(ME);
+    let first = listing(&client);
+    assert_eq!(reads(), 4, "a search and a fetch in each folder");
+    assert_eq!(listing(&client), first);
+    assert_eq!(reads(), 0);
+
+    // Only a flag changed, so the folder has as many messages as before.
+    server.0.lock().unwrap().folder("INBOX")[0].flags = String::new();
+    let again = listing(&client);
+    assert_eq!(reads(), 2);
+    assert_ne!(again, first);
+    assert_eq!(again, listing(&server.client(ME)), "as a new client does");
+
+    // A server that doesn't count changes may have some it doesn't mention.
+    server.0.lock().unwrap().condstore = false;
+    listing(&client);
+    server.0.lock().unwrap().folder("INBOX")[0].flags = "\\Seen".into();
+    assert_eq!(listing(&client), first);
+}
+
+#[test]
+fn headers_left_out_of_a_listing_are_asked_for_again() {
+    let server = Server::new(vec![("INBOX", 7, vec![mail(1, "<a@x>")])]);
+    server.0.lock().unwrap().mute = vec![1];
+    let client = server.client(ME);
+    assert_ne!(listing(&client)[0].0, index::key("<a@x>"));
+
+    // Nothing in the folder has changed since.
+    server.0.lock().unwrap().mute.clear();
+    assert_eq!(listing(&client)[0].0, index::key("<a@x>"));
 }
 
 /// What the sync every two minutes costs when nothing has changed, on 1,500

@@ -1,6 +1,6 @@
 //! A small IMAP server for tests: enough of the protocol to list folders,
 //! read mail and set flags, on a thread of its own at the other end of a
-//! socket pair. It counts the bytes each way.
+//! socket pair. It remembers what it was asked and how much it sent.
 
 use std::{
     io::{BufRead, BufReader, Write},
@@ -24,16 +24,32 @@ pub(super) struct Mail {
 
 pub(super) struct Folder {
     name: &'static str,
-    uid_validity: u32,
+    pub uid_validity: u32,
     mail: Vec<Mail>,
-    /// Goes up with every change to the folder.
+    /// Goes up whenever a test may have changed the folder.
     modseq: u64,
 }
 
 pub(super) struct Mailbox {
-    folders: Vec<Folder>,
+    pub folders: Vec<Folder>,
+    /// Whether to give each folder's HIGHESTMODSEQ, as iCloud should.
+    pub condstore: bool,
+    /// UIDs whose headers are left out of answers.
+    pub mute: Vec<u32>,
+    /// Every command but the sign-in, without its tag.
+    pub log: Vec<String>,
     pub sent: usize,
     pub received: usize,
+}
+
+impl Mailbox {
+    /// A folder's mail, to change.
+    pub fn folder(&mut self, name: &str) -> &mut Vec<Mail> {
+        let found = self.folders.iter_mut().find(|folder| folder.name == name);
+        let folder = found.expect("a folder of the test's");
+        folder.modseq += 1;
+        &mut folder.mail
+    }
 }
 
 #[derive(Clone)]
@@ -49,6 +65,9 @@ impl Server {
         };
         Self(Arc::new(Mutex::new(Mailbox {
             folders: folders.into_iter().map(folder).collect(),
+            condstore: true,
+            mute: Vec::new(),
+            log: Vec::new(),
             sent: 0,
             received: 0,
         })))
@@ -70,6 +89,11 @@ impl Server {
         client
     }
 
+    /// What was asked since this was last called.
+    pub fn take_log(&self) -> Vec<String> {
+        std::mem::take(&mut self.0.lock().unwrap().log)
+    }
+
     /// The bytes sent and received since this was last called.
     pub fn take_bytes(&self) -> (usize, usize) {
         let mut mailbox = self.0.lock().unwrap();
@@ -89,7 +113,7 @@ fn serve(stream: UnixStream, mailbox: &Mutex<Mailbox>) {
         let (tag, command) = line.split_once(' ').unwrap_or((&line, ""));
         let mut mailbox = mailbox.lock().unwrap();
         mailbox.received += line.len() + 2;
-        let mut answer = answer(&mailbox, &mut open, command);
+        let mut answer = answer(&mut mailbox, &mut open, command);
         answer.push_str(&format!("{tag} OK done\r\n"));
         mailbox.sent += answer.len();
         if out.write_all(answer.as_bytes()).is_err() {
@@ -98,10 +122,11 @@ fn serve(stream: UnixStream, mailbox: &Mutex<Mailbox>) {
     }
 }
 
-fn answer(mailbox: &Mailbox, open: &mut String, command: &str) -> String {
+fn answer(mailbox: &mut Mailbox, open: &mut String, command: &str) -> String {
     if command.starts_with("LOGIN") {
         return String::new();
     }
+    mailbox.log.push(command.to_owned());
     let mut words = command.split(' ');
     match words.next().unwrap_or_default() {
         "CAPABILITY" => "* CAPABILITY IMAP4rev1 MOVE UIDPLUS\r\n".into(),
@@ -121,7 +146,9 @@ fn answer(mailbox: &Mailbox, open: &mut String, command: &str) -> String {
             if folder.uid_validity != 0 {
                 answer += &format!("* OK [UIDVALIDITY {}] Valid\r\n", folder.uid_validity);
             }
-            answer += &format!("* OK [HIGHESTMODSEQ {}] Highest\r\n", folder.modseq);
+            if mailbox.condstore {
+                answer += &format!("* OK [HIGHESTMODSEQ {}] Highest\r\n", folder.modseq);
+            }
             answer
         }
         "UID" => {
@@ -141,19 +168,22 @@ fn answer(mailbox: &Mailbox, open: &mut String, command: &str) -> String {
             mail.iter()
                 .enumerate()
                 .filter(|(_, mail)| set.binary_search(&mail.uid).is_ok())
-                .map(|(number, mail)| fetched(number + 1, mail, command))
+                .map(|(number, mail)| {
+                    let mute = mailbox.mute.contains(&mail.uid);
+                    fetched(number + 1, mail, command, mute)
+                })
                 .collect()
         }
         _ => String::new(),
     }
 }
 
-fn fetched(number: usize, mail: &Mail, command: &str) -> String {
+fn fetched(number: usize, mail: &Mail, command: &str, mute: bool) -> String {
     let mut items = format!("UID {} FLAGS ({})", mail.uid, mail.flags);
     if command.contains("INTERNALDATE") {
         items += &format!(" INTERNALDATE \"{:02}-Dec-2026 09:00:00 +0000\"", mail.day);
     }
-    if command.contains("HEADER.FIELDS") {
+    if command.contains("HEADER.FIELDS") && !mute {
         items += &format!(
             " BODY[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES FROM)] {{{}}}\r\n{}\r\n",
             mail.headers.len() + 2,

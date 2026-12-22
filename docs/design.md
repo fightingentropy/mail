@@ -139,8 +139,15 @@ client, so sync, the store, search and the window don't know the difference:
 - **No history.** Without Gmail's History API every sync is a full one:
   each folder is listed since 90 days ago (`UID SEARCH SINCE`, then flags
   and four header lines per message) and only messages Mail hasn't seen are
-  downloaded. There is no quota, so a first sync is bound by bandwidth
-  and takes whole messages at once rather than headers first.
+  downloaded. While the window is open Mail remembers the last listing.
+  Opening a folder gives its message count, UIDNEXT and HIGHESTMODSEQ, which
+  goes up with every new message and flag; a folder where none of the three
+  changed isn't read again, and in one that did only new copies' headers
+  are, since they never change for a UID. A server that doesn't give
+  HIGHESTMODSEQ is asked for every flag each time, and a folder whose
+  UIDVALIDITY changes is read afresh. There is no quota, so a first sync is
+  bound by bandwidth and takes whole messages at once rather than headers
+  first.
   Bodies arrive whole, attachments included; an attachment's ID names its
   copy and MIME part, and opening it reads the message again.
 - **Drafts and sending.** A draft is appended to Drafts with a Message-ID
@@ -504,9 +511,9 @@ from 285 s to 95 s (451 label checks, nothing downloaded again).
 
 - Google could restrict unverified personal-use apps. Fallback: IMAP with an
   app password, behind the same store.
-- An iCloud sync lists every folder each time. Fine for 90 days of mail;
-  a folder with many thousands of messages would want CONDSTORE to read
-  only what changed.
+- One change in an iCloud folder still lists the whole folder's flags. Fine
+  for 90 days of mail; a folder with many thousands of messages would want
+  CHANGEDSINCE to read only what changed.
 - More than a week offline means a full pass: labels for every stored
   message plus anything new, about a minute and a half for my mailbox.
 - A full sync is bounded by Gmail's quota at about 100 full messages a

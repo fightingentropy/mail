@@ -19,7 +19,7 @@ mod tests;
 mod tls;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fmt,
     io::{Read, Write},
     sync::{Arc, Mutex},
@@ -27,14 +27,14 @@ use std::{
 };
 
 use anyhow::{Context, bail};
-use imap::types::Flag;
+use imap::types::{Flag, Mailbox};
 use serde::{Deserialize, Serialize};
 
 use crate::gmail::{
     ApiLabel, ApiMessage, GmailApi, HistoryPage, IdPage, MessageRef, Outcome, Profile,
 };
 use folders::{Folder, Role};
-use index::{Entry, Index, Location, Refusal, Step};
+use index::{Copy, Entry, Index, Known, Listing, Listings, Location, Refusal, Step};
 
 const IMAP_HOST: &str = "imap.mail.me.com";
 const IMAP_PORT: u16 = 993;
@@ -42,6 +42,12 @@ const IMAP_PORT: u16 = 993;
 /// Sync's history ID for iCloud. There is no history to replay, so each
 /// sync is a full one, which for IMAP costs little.
 const NO_HISTORY: &str = "icloud";
+
+/// What a listing asks about a copy read before, as only its flags can
+/// change, and about a new one.
+const FLAGS: &str = "(UID FLAGS)";
+const HEADERS: &str = "(UID FLAGS INTERNALDATE \
+    BODY.PEEK[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES FROM)])";
 
 /// How far back the folders are read when sync hasn't said.
 const DEFAULT_DAYS: u32 = 90;
@@ -97,6 +103,9 @@ struct Cache {
     /// The last message read whole: attachments and inline pictures are
     /// read from it one after another.
     last: Option<(String, Arc<Vec<u8>>)>,
+    /// What the last index was made from, so the next asks iCloud only for
+    /// what can have changed. It holds no more mail than that index did.
+    listings: Arc<Listings>,
 }
 
 impl IcloudClient {
@@ -204,9 +213,13 @@ impl IcloudClient {
             cache.days.unwrap_or(DEFAULT_DAYS)
         };
         let folders = self.folders()?;
-        let index =
-            Arc::new(self.with(|connection| connection.index(folders, days, &self.address))?);
-        self.cache.lock().unwrap().index = Some(index.clone());
+        let before = self.cache.lock().unwrap().listings.clone();
+        let (index, listings) =
+            self.with(|connection| connection.index(folders, days, &self.address, &before))?;
+        let index = Arc::new(index);
+        let mut cache = self.cache.lock().unwrap();
+        cache.index = Some(index.clone());
+        cache.listings = Arc::new(listings);
         Ok(index)
     }
 
@@ -618,9 +631,9 @@ impl Connection {
         self.used.elapsed() < Duration::from_secs(60) || self.session.noop().is_ok()
     }
 
-    /// Opens `folder`, read-only unless `write`, and returns its
-    /// UIDVALIDITY and message count.
-    fn select(&mut self, folder: &str, write: bool) -> anyhow::Result<(u32, u32)> {
+    /// Opens `folder`, read-only unless `write`, and returns what iCloud says
+    /// of it, such as its UIDVALIDITY and message count.
+    fn select(&mut self, folder: &str, write: bool) -> anyhow::Result<Mailbox> {
         let mailbox = if write {
             self.session.select(folder)
         } else {
@@ -629,7 +642,7 @@ impl Connection {
         .with_context(|| format!("Could not open {}", folders::decode_utf7(folder)))?;
         let uid_validity = mailbox.uid_validity.unwrap_or_default();
         self.open = Some((folder.to_owned(), write, uid_validity));
-        Ok((uid_validity, mailbox.exists))
+        Ok(mailbox)
     }
 
     /// Opens the folder a copy is in, unless it is open already. False if
@@ -644,7 +657,7 @@ impl Connection {
             Some((open, writable, uid_validity)) if open == folder && (*writable || !write) => {
                 *uid_validity
             }
-            _ => self.select(folder, write)?.0,
+            _ => self.select(folder, write)?.uid_validity.unwrap_or_default(),
         };
         Ok(uid_validity == location.uid_validity)
     }
@@ -665,9 +678,19 @@ impl Connection {
     }
 
     /// Lists every folder sync reads since `days` ago, with the few headers
-    /// that say what each message is and which thread it belongs to.
-    fn index(&mut self, folders: Vec<Folder>, days: u32, address: &str) -> anyhow::Result<Index> {
+    /// that say what each message is and which thread it belongs to. A folder
+    /// that hasn't changed since the listing in `before` isn't read again; in
+    /// one that has, only new copies' headers are, as a UID never comes to
+    /// mean another message. Returns the listings for next time too.
+    fn index(
+        &mut self,
+        folders: Vec<Folder>,
+        days: u32,
+        address: &str,
+        before: &Listings,
+    ) -> anyhow::Result<(Index, Listings)> {
         let since = mime::imap_date(days);
+        let mut listings = Listings::new();
         let mut index = Index {
             folders,
             entries: HashMap::new(),
@@ -677,43 +700,106 @@ impl Connection {
                 continue;
             }
             let name = index.folders[number].name.clone();
-            let (uid_validity, exists) = self.select(&name, false)?;
-            if exists == 0 {
+            let mailbox = self.select(&name, false)?;
+            if mailbox.exists == 0 {
                 continue;
             }
-            let mut uids: Vec<u32> = self
-                .session
-                .uid_search(format!("SINCE {since}"))?
-                .into_iter()
-                .collect();
-            uids.sort_unstable();
-            for chunk in uids.chunks(500) {
-                let set: Vec<String> = chunk.iter().map(u32::to_string).collect();
-                let fetches = self.session.uid_fetch(
-                    set.join(","),
-                    "(UID FLAGS INTERNALDATE \
-                     BODY.PEEK[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES FROM)])",
-                )?;
-                for fetch in fetches.iter() {
-                    let Some(uid) = fetch.uid else {
-                        continue;
-                    };
-                    let location = Location {
-                        folder: number,
-                        uid_validity,
-                        uid,
-                        seen: fetch.flags().contains(&Flag::Seen),
-                        flagged: fetch.flags().contains(&Flag::Flagged),
-                    };
-                    let date = fetch
-                        .internal_date()
-                        .map(|date| date.timestamp_millis())
-                        .unwrap_or_default();
-                    index.add(location, fetch.header().unwrap_or_default(), date, address);
+            let uid_validity = mailbox.uid_validity.unwrap_or_default();
+            // Without a UIDVALIDITY a folder's UIDs mean nothing later.
+            let past = before
+                .get(&name)
+                .filter(|past| past.uid_validity == uid_validity && uid_validity != 0);
+            let state = state(&mailbox);
+            let listing = match past {
+                Some(past) if state.is_some() && past.state == state && past.since == since => {
+                    past.clone()
                 }
+                _ => {
+                    let past = past.map(|past| &past.copies);
+                    let copies = self.copies((&name, uid_validity), &since, address, past)?;
+                    Arc::new(Listing {
+                        uid_validity,
+                        since: since.clone(),
+                        state: state.filter(|_| copies.1),
+                        copies: copies.0,
+                    })
+                }
+            };
+            for (&uid, copy) in &listing.copies {
+                let location = Location {
+                    folder: number,
+                    uid_validity,
+                    uid,
+                    seen: copy.seen,
+                    flagged: copy.flagged,
+                };
+                index.add(location, &copy.known);
+            }
+            listings.insert(name, listing);
+        }
+        Ok((index, listings))
+    }
+
+    /// Reads the open folder's copies since `since`: the flags of those in
+    /// `past`, and the headers too of any other. Also returns whether iCloud
+    /// answered for all of them.
+    fn copies(
+        &mut self,
+        (folder, uid_validity): (&str, u32),
+        since: &str,
+        address: &str,
+        past: Option<&BTreeMap<u32, Copy>>,
+    ) -> anyhow::Result<(BTreeMap<u32, Copy>, bool)> {
+        let known = |uid: &u32| {
+            past.and_then(|past| past.get(uid))
+                .map(|copy| &copy.known)
+                .filter(|known| !known.incomplete)
+        };
+        let mut uids: Vec<u32> = self
+            .session
+            .uid_search(format!("SINCE {since}"))?
+            .into_iter()
+            .collect();
+        uids.sort_unstable();
+        let (read, new): (Vec<u32>, Vec<u32>) = uids.iter().partition(|uid| known(uid).is_some());
+        let batches = read
+            .chunks(500)
+            .map(|uids| (uids, FLAGS))
+            .chain(new.chunks(500).map(|uids| (uids, HEADERS)));
+        let mut copies = BTreeMap::new();
+        for (uids, items) in batches {
+            let set: Vec<String> = uids.iter().map(u32::to_string).collect();
+            let fetches = self.session.uid_fetch(set.join(","), items)?;
+            for fetch in fetches.iter() {
+                let Some(uid) = fetch.uid else {
+                    continue;
+                };
+                let listed = copies.get(&uid).map(|copy: &Copy| &copy.known);
+                let listed = listed.filter(|known| !known.incomplete);
+                let known = match known(&uid).or(listed) {
+                    Some(known) => known.clone(),
+                    // News of a message this didn't ask about.
+                    None if items == FLAGS => continue,
+                    None => {
+                        let date = fetch
+                            .internal_date()
+                            .map(|date| date.timestamp_millis())
+                            .unwrap_or_default();
+                        let copy = (folder, uid_validity, uid);
+                        Arc::new(Known::read(copy, fetch.header(), date, address))
+                    }
+                };
+                let copy = Copy {
+                    known,
+                    seen: fetch.flags().contains(&Flag::Seen),
+                    flagged: fetch.flags().contains(&Flag::Flagged),
+                };
+                copies.insert(uid, copy);
             }
         }
-        Ok(index)
+        let whole =
+            copies.len() == uids.len() && copies.values().all(|copy| !copy.known.incomplete);
+        Ok((copies, whole))
     }
 
     fn run(&mut self, folders: &[Folder], step: &Step) -> anyhow::Result<()> {
@@ -781,8 +867,7 @@ impl Connection {
     /// headers rather than searched for, since a draft saved a moment ago
     /// may not be in iCloud's search yet.
     fn find(&mut self, folder: &str, message_id: &str) -> anyhow::Result<Vec<u32>> {
-        let (_, exists) = self.select(folder, true)?;
-        if exists == 0 {
+        if self.select(folder, true)?.exists == 0 {
             return Ok(Vec::new());
         }
         let fetches = self
@@ -813,6 +898,14 @@ impl Connection {
             .with_context(|| format!("Could not save to {}", folders::decode_utf7(folder)))?;
         Ok(())
     }
+}
+
+/// What tells whether an open folder has changed since it was last read: its
+/// message count, UIDNEXT and HIGHESTMODSEQ, which goes up with every new
+/// message and flag. `None` when iCloud doesn't give them all.
+fn state(mailbox: &Mailbox) -> Option<(u32, u32, u64)> {
+    let modseq = mailbox.highest_mod_seq.filter(|modseq| *modseq > 0)?;
+    Some((mailbox.exists, mailbox.uid_next?, modseq))
 }
 
 /// A folder name as an IMAP quoted string.

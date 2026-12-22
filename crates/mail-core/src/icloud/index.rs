@@ -4,7 +4,10 @@
 //! its ID instead of turning up as new mail, and copies in two folders, such
 //! as mail you sent yourself, are one message with both labels, as in Gmail.
 
-use std::collections::HashMap;
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use sha2::{Digest, Sha256};
 
@@ -35,25 +38,34 @@ pub(super) struct Entry {
     pub from_self: bool,
 }
 
-/// The messages in the folders sync reads, by ID.
-#[derive(Clone, Debug, Default)]
-pub(super) struct Index {
-    pub folders: Vec<Folder>,
-    pub entries: HashMap<String, Entry>,
+/// What one copy's headers say about it. They never change for a UID.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Known {
+    id: String,
+    thread_id: String,
+    /// When it arrived, in Unix milliseconds.
+    date: i64,
+    /// Sent from the account itself.
+    from_self: bool,
+    /// iCloud gave no headers, so they are asked for again next time.
+    pub incomplete: bool,
 }
 
-impl Index {
-    /// Adds one copy, given the Message-ID, In-Reply-To, References and From
-    /// headers IMAP returned for it, and when it arrived.
-    pub fn add(&mut self, location: Location, headers: &[u8], date: i64, own_address: &str) {
-        let message_id = mime::header_value(headers, "Message-ID");
-        let id = match &message_id {
-            Some(message_id) => key(message_id),
+impl Known {
+    /// Reads the Message-ID, In-Reply-To, References and From headers IMAP
+    /// returned for the copy with this UID, which arrived at `date`.
+    pub fn read(
+        (folder, uid_validity, uid): (&str, u32, u32),
+        headers: Option<&[u8]>,
+        date: i64,
+        own_address: &str,
+    ) -> Self {
+        let incomplete = headers.is_none();
+        let headers = headers.unwrap_or_default();
+        let id = match mime::header_value(headers, "Message-ID") {
+            Some(message_id) => key(&message_id),
             // Without a Message-ID, a copy is only itself.
-            None => key(&format!(
-                "{}\0{}\0{}",
-                self.folders[location.folder].name, location.uid_validity, location.uid
-            )),
+            None => key(&format!("{folder}\0{uid_validity}\0{uid}")),
         };
         let thread_id = match thread_root(
             mime::header_value(headers, "References").as_deref(),
@@ -66,14 +78,61 @@ impl Index {
             from.to_ascii_lowercase()
                 .contains(&own_address.to_ascii_lowercase())
         });
-        let entry = self.entries.entry(id.clone()).or_insert_with(|| Entry {
+        Self {
             id,
             thread_id,
-            locations: Vec::new(),
             date,
             from_self,
-        });
-        entry.date = entry.date.max(date);
+            incomplete,
+        }
+    }
+}
+
+/// One copy as a listing found it.
+#[derive(Clone, Debug)]
+pub(super) struct Copy {
+    pub known: Arc<Known>,
+    pub seen: bool,
+    pub flagged: bool,
+}
+
+/// What a listing found in one folder, for the next listing to start from.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Listing {
+    pub uid_validity: u32,
+    /// The first day it asked for.
+    pub since: String,
+    /// The folder's message count, UIDNEXT and HIGHESTMODSEQ, read before its
+    /// messages. While they stay the same, so do its mail and flags. `None`
+    /// when iCloud didn't say, or left out a message or its headers.
+    pub state: Option<(u32, u32, u64)>,
+    pub copies: BTreeMap<u32, Copy>,
+}
+
+/// The last listing of each folder, by name.
+pub(super) type Listings = HashMap<String, Arc<Listing>>;
+
+/// The messages in the folders sync reads, by ID.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Index {
+    pub folders: Vec<Folder>,
+    pub entries: HashMap<String, Entry>,
+}
+
+impl Index {
+    /// Adds one copy: where it is, and what its headers say.
+    pub fn add(&mut self, location: Location, known: &Known) {
+        let entry = self
+            .entries
+            .entry(known.id.clone())
+            .or_insert_with(|| Entry {
+                id: known.id.clone(),
+                thread_id: known.thread_id.clone(),
+                locations: Vec::new(),
+                date: known.date,
+                from_self: known.from_self,
+            });
+        entry.date = entry.date.max(known.date);
         entry.locations.push(location);
     }
 
