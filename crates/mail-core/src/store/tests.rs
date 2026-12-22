@@ -514,6 +514,35 @@ fn queued_changes_win_over_an_older_sync() {
     );
 }
 
+#[test]
+fn labels_that_did_not_change_are_not_written_again() {
+    let (mut store, account) = store_with_mail();
+    let labels = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    let (inbox, unread) = (labels(&["INBOX"]), labels(&["UNREAD", "INBOX"]));
+    store.set_labels(account, [("m1", &unread[..])]).unwrap();
+    let listed = [Label {
+        id: "INBOX".into(),
+        name: "INBOX".into(),
+        kind: LabelKind::System,
+    }];
+    store.replace_labels(account, &listed).unwrap();
+
+    let before = store.connection().total_changes();
+    let same = [
+        ("m1", &labels(&["INBOX", "UNREAD"])[..]),
+        ("nowhere", &inbox),
+    ];
+    assert_eq!(store.set_labels(account, same).unwrap(), 1, "m1 is stored");
+    store.replace_labels(account, &listed).unwrap();
+    assert_eq!(store.connection().total_changes(), before);
+
+    store.set_labels(account, [("m1", &inbox[..])]).unwrap();
+    let m1 = store.message(account, "m1").unwrap().unwrap();
+    assert_eq!(m1.label_ids, ["INBOX"]);
+    store.replace_labels(account, &[]).unwrap();
+    assert!(store.labels(account).unwrap().is_empty());
+}
+
 /// Timings on a 10,000-message mailbox, for checking performance changes:
 /// `cargo test -p mail-core --release -- --ignored scale_timings --nocapture`
 #[test]

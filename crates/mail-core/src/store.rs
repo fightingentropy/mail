@@ -13,7 +13,7 @@ mod threads;
 use std::{collections::HashSet, fs, path::Path, time::Duration};
 
 use anyhow::{Context, ensure};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, TransactionBehavior, params};
 
 use crate::model::{Account, Attachment, BodyLink, Label, LabelKind, Message};
 pub use contacts::Contact;
@@ -179,8 +179,15 @@ impl Store {
 
     // Labels
 
+    /// Every sync lists the labels, so this writes only when one changed.
     pub fn replace_labels(&mut self, account_id: i64, labels: &[Label]) -> anyhow::Result<()> {
-        let transaction = self.connection.transaction()?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stored = labels_of(&transaction, account_id)?;
+        if stored.len() == labels.len() && labels.iter().all(|label| stored.contains(label)) {
+            return Ok(());
+        }
         transaction.execute("DELETE FROM labels WHERE account_id = ?1", [account_id])?;
         {
             let mut insert = transaction.prepare(
@@ -201,25 +208,7 @@ impl Store {
 
     /// System labels first, then the user's, alphabetically.
     pub fn labels(&self, account_id: i64) -> anyhow::Result<Vec<Label>> {
-        let mut statement = self.connection.prepare(
-            "SELECT id, name, kind FROM labels WHERE account_id = ?1
-             ORDER BY kind = 'user', name COLLATE NOCASE",
-        )?;
-        let labels = statement
-            .query_map([account_id], |row| {
-                let kind: String = row.get(2)?;
-                Ok(Label {
-                    id: row.get(0)?,
-                    name: row.get(1)?,
-                    kind: if kind == "user" {
-                        LabelKind::User
-                    } else {
-                        LabelKind::System
-                    },
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(labels)
+        labels_of(&self.connection, account_id)
     }
 
     /// Finds a label by its ID (`INBOX`, `Label_42`) or its name, ignoring case.
@@ -346,17 +335,24 @@ impl Store {
     }
 
     /// Replaces the labels of messages already stored. Unknown message IDs are
-    /// ignored; returns how many messages changed.
+    /// ignored; returns how many of them are stored. An iCloud sync gives every
+    /// message's labels each time, so only those that differ are written.
     pub fn set_labels<'a>(
         &mut self,
         account_id: i64,
         changes: impl IntoIterator<Item = (&'a str, &'a [String])>,
     ) -> anyhow::Result<usize> {
-        let transaction = self.connection.transaction()?;
-        let mut changed = 0;
+        // Locked from the start: this reads before it writes, and a change made
+        // in the window in between would fail a transaction that began reading.
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut known = 0;
         {
             let mut find = transaction
                 .prepare("SELECT id FROM messages WHERE account_id = ?1 AND gmail_id = ?2")?;
+            let mut read =
+                transaction.prepare("SELECT label_id FROM message_labels WHERE message_id = ?1")?;
             let mut clear =
                 transaction.prepare("DELETE FROM message_labels WHERE message_id = ?1")?;
             let mut insert = transaction
@@ -366,15 +362,24 @@ impl Store {
                     .query_row(params![account_id, gmail_id], |row| row.get(0))
                     .optional()?;
                 let Some(row_id) = row_id else { continue };
+                known += 1;
+                let stored: HashSet<String> = read
+                    .query_map([row_id], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let wanted: HashSet<&str> = label_ids.iter().map(String::as_str).collect();
+                if stored.len() == wanted.len()
+                    && stored.iter().all(|label| wanted.contains(label.as_str()))
+                {
+                    continue;
+                }
                 clear.execute([row_id])?;
                 for label_id in unique(label_ids) {
                     insert.execute(params![row_id, label_id])?;
                 }
-                changed += 1;
             }
         }
         transaction.commit()?;
-        Ok(changed)
+        Ok(known)
     }
 
     /// Deletes messages by Gmail ID; returns how many were stored.
@@ -594,6 +599,29 @@ fn account_from_row(row: &Row) -> rusqlite::Result<Account> {
 fn unique(label_ids: &[String]) -> impl Iterator<Item = &String> {
     let mut seen = HashSet::new();
     label_ids.iter().filter(move |id| seen.insert(id.as_str()))
+}
+
+/// An account's labels, for [`Store::labels`] and inside a transaction.
+fn labels_of(connection: &Connection, account_id: i64) -> anyhow::Result<Vec<Label>> {
+    let mut statement = connection.prepare(
+        "SELECT id, name, kind FROM labels WHERE account_id = ?1
+         ORDER BY kind = 'user', name COLLATE NOCASE",
+    )?;
+    let labels = statement
+        .query_map([account_id], |row| {
+            let kind: String = row.get(2)?;
+            Ok(Label {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                kind: if kind == "user" {
+                    LabelKind::User
+                } else {
+                    LabelKind::System
+                },
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(labels)
 }
 
 #[cfg(test)]
