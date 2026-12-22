@@ -11,6 +11,8 @@
 mod folders;
 mod index;
 mod mime;
+#[cfg(test)]
+mod server;
 mod smtp;
 #[cfg(test)]
 mod tests;
@@ -19,6 +21,7 @@ mod tls;
 use std::{
     collections::{HashMap, HashSet},
     fmt,
+    io::{Read, Write},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -32,7 +35,6 @@ use crate::gmail::{
 };
 use folders::{Folder, Role};
 use index::{Entry, Index, Location, Refusal, Step};
-use tls::TlsStream;
 
 const IMAP_HOST: &str = "imap.mail.me.com";
 const IMAP_PORT: u16 = 993;
@@ -573,9 +575,14 @@ fn is_refusal(error: &anyhow::Error) -> bool {
         .any(|cause| matches!(cause.downcast_ref(), Some(imap::Error::No(_))))
 }
 
+/// What an IMAP connection runs over: TLS to iCloud, or a test's own server.
+trait Stream: Read + Write + Send {}
+
+impl<T: Read + Write + Send> Stream for T {}
+
 /// One signed-in IMAP connection and the folder it has open.
 struct Connection {
-    session: imap::Session<TlsStream>,
+    session: imap::Session<Box<dyn Stream>>,
     /// The open folder, whether it is open for changes, and its UIDVALIDITY.
     open: Option<(String, bool, u32)>,
     can_move: bool,
@@ -586,6 +593,11 @@ struct Connection {
 impl Connection {
     fn open(login: &Login) -> anyhow::Result<Self> {
         let stream = tls::wrap(tls::tcp(IMAP_HOST, IMAP_PORT)?, IMAP_HOST)?;
+        Self::over(Box::new(stream), login)
+    }
+
+    /// Signs in over a stream that is already connected.
+    fn over(stream: Box<dyn Stream>, login: &Login) -> anyhow::Result<Self> {
         let mut client = imap::Client::new(stream);
         client.read_greeting().context("iCloud didn't answer")?;
         let mut session = client

@@ -7,8 +7,13 @@ use super::{
     folders::{self, Folder, Role, decode_utf7},
     index::{self, Index, Location, Step},
     mime, parse_attachment_id,
+    server::{Mail, Server},
 };
-use crate::gmail::parse_message;
+use crate::{
+    gmail::parse_message,
+    store::Store,
+    sync::{SyncOptions, sync},
+};
 
 const ME: &str = "ana@icloud.com";
 
@@ -463,4 +468,95 @@ fn changing_one_thread_keeps_the_index_for_the_others() {
     let again = client.index_for(|_| Some(other.clone())).unwrap();
     assert!(std::sync::Arc::ptr_eq(&index, &again));
     assert!(client.cache.lock().unwrap().index.is_some());
+}
+
+fn mail(uid: u32, message_id: &str) -> Mail {
+    Mail {
+        uid,
+        flags: "\\Seen".into(),
+        headers: format!("Message-ID: {message_id}\r\nFrom: Bo <bo@example.org>\r\n"),
+        day: 1,
+    }
+}
+
+/// What the sync every two minutes costs when nothing has changed, on 1,500
+/// messages in four folders, for checking performance changes:
+/// `cargo test -p mail-core --release -- --ignored quiet_icloud_sync --nocapture`
+#[test]
+#[ignore]
+fn quiet_icloud_sync() {
+    const SYNCS: usize = 20;
+    let id = |n: u32| format!("<CAF+{n:08}kQ7vXw2mZr9tLb4nYc6hJd8sPf3gRa1eUi5o@mail.example.com>");
+    let folder = |first: u32, count: u32| -> Vec<Mail> {
+        (first..first + count)
+            .map(|n| {
+                let mut mail = mail(n, &id(n));
+                if n.is_multiple_of(9) {
+                    mail.flags = String::new();
+                }
+                // Every other message answers an earlier one.
+                if n.is_multiple_of(2) {
+                    let (root, last) = (id(n / 8 * 8 + 1), id(n - 1));
+                    mail.headers +=
+                        &format!("In-Reply-To: {last}\r\nReferences: {root}\r\n {last}\r\n");
+                }
+                mail
+            })
+            .collect()
+    };
+    let server = Server::new(vec![
+        ("INBOX", 7, folder(1, 300)),
+        ("Archive", 7, folder(1_001, 900)),
+        ("Sent Messages", 7, folder(2_001, 200)),
+        ("Receipts", 7, folder(3_001, 100)),
+    ]);
+    let client = server.client(ME);
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("mail.sqlite3");
+    let mut store = Store::open(&path).unwrap();
+    store.add_account(ME).unwrap();
+    // One worker, as the test has one connection.
+    let options = SyncOptions {
+        workers: 1,
+        ..SyncOptions::default()
+    };
+    let mut run = || {
+        let account = store.account().unwrap().unwrap();
+        sync(&mut store, &client, &account, &options, &mut |_| {}).unwrap()
+    };
+    assert_eq!(run().downloaded, 1_500);
+    run();
+
+    let wal = path.with_extension("sqlite3-wal");
+    let checkpoint = || {
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .unwrap();
+    };
+    checkpoint();
+    server.take_bytes();
+    let report = run();
+    assert_eq!((report.downloaded, report.deleted), (0, 0));
+    let (received, asked) = server.take_bytes();
+    let written = std::fs::metadata(&wal).unwrap().len();
+
+    let started = std::time::Instant::now();
+    for _ in 0..SYNCS {
+        run();
+    }
+    let each = started.elapsed().as_secs_f64() * 1000.0 / SYNCS as f64;
+    println!("quiet iCloud sync, 1,500 messages    {each:>7.2} ms");
+    println!(
+        "  read from iCloud                   {:>7.1} KB",
+        received as f64 / 1024.0
+    );
+    println!(
+        "  sent to iCloud                     {:>7.1} KB",
+        asked as f64 / 1024.0
+    );
+    println!(
+        "  written to the database's log      {:>7.1} KB",
+        written as f64 / 1024.0
+    );
 }
