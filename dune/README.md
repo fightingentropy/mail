@@ -41,6 +41,10 @@ The executable is `Contents/MacOS/mail` inside the app. Builds share the read-on
 
 The signed app uses bundle identifier `org.erlin.mail` and the existing profile directory `~/Library/Application Support/org.erlin.mail/`. The database remains `mail.sqlite3` at schema version 8. Old settings, shortcuts and profile photos are read in place. Dune-specific preferences are saved separately in `dune-settings.json`. Gmail refresh tokens and iCloud app-specific passwords stay in Keychain under the existing service and account identity.
 
+Mail reads both the original `[start, end, url]` links and the named fields used by early Dune builds. New links use the original format, with start and end measured in UTF-8 bytes. An unfinished database upgrade rebuilds links from stored HTML in batches, without contacting the provider.
+
+iCloud conversations use the delivery time from IMAP (`INTERNALDATE`). The next sync corrects previously imported dates for messages in the sync window, without downloading their bodies again. If the server omits the date or returns an invalid one, Mail keeps the saved time. New messages fall back to the sender’s Date header when available.
+
 For Gmail, choose **Add Gmail account** and select a Google desktop OAuth client JSON file when prompted. Sign-in uses the system browser and a loopback callback. For iCloud, choose **Add iCloud account** and enter an app-specific password. The app checks for new mail when opened and every two minutes, and syncs shortly after filing changes. On a large import it fetches Gmail headers first and fills up to 200 pending bodies per sync.
 
 `--data-dir PATH` changes the storage directory. Real accounts still use the macOS Keychain. Use `--demo` or the test runner for isolated trials.
@@ -62,7 +66,7 @@ The JSON interface exposes status, search, read_thread, read_message, list_label
 
 ## Reader and verification limits
 
-The inbox shows plain text. HTML opens in a separate script-disabled WebKit window with a nonpersistent data store. Settings control images and the separate reader's default layout. External images are disabled on new profiles and may reveal that a message has been read when enabled. A native reader shows the full text of messages that exceed the main pane's 64 KiB preview. Quick Look handles selected images, PDF and text files. Other downloaded types are revealed in Finder.
+The inbox shows plain text. The separate reader honors saved choices for original HTML and remote images. If a preference is missing, including after an upgrade, Mail defaults to plain text and keeps remote images off. You can change either preference in Settings. Loading remote images can tell the sender that you opened the message. HTML opens in a script-disabled WebKit window with a nonpersistent data store. A native reader shows the full text of messages that exceed the main pane's 64 KiB preview. Quick Look handles selected images, PDF and text files. Other downloaded types are revealed in Finder.
 
 This port has been tested with synthetic mail. Real OAuth, Keychain migration prompts, live Gmail and iCloud sync, SMTP delivery and interactive confirmation dialogs still need verification with a consenting account owner. Long imports depend on provider limits. Existing server drafts can be read in Drafts. The composer can update drafts created during the current compose session. It does not reopen arbitrary server drafts for editing. The separate web app has its own storage and deployment.
 

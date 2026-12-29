@@ -15,11 +15,20 @@ static void Schema(NSString *dir){
     EXPECT(sqlite3_open(Join(dir,@"mail.sqlite3").fileSystemRepresentation,&db)==SQLITE_OK);
     EXPECT(sqlite3_exec(db,migrations[0],NULL,NULL,NULL)==SQLITE_OK);
     EXPECT(sqlite3_exec(db,"PRAGMA user_version=1; INSERT INTO accounts (email) VALUES ('old@example.test');"
-        "INSERT INTO messages(account_id,gmail_id,thread_id,internal_date,body_html) VALUES (1,'a','b',1,'<b>Visible text</b>');",NULL,NULL,NULL)==SQLITE_OK);
+        "INSERT INTO messages(account_id,gmail_id,thread_id,internal_date,body_html) VALUES (1,'a','b',1,'<b>Visible text</b>');"
+        "INSERT INTO messages(account_id,gmail_id,thread_id,internal_date,body_text,body_html) VALUES"
+        "(1,'old','c',2,'🌙 Café Voir ça','<p>🌙 Café <a href=\"https://example.test/info\">Voir ça</a></p>'),"
+        "(1,'empty','d',3,'','<a href=\"https://example.test/leave\">Unsubscribe</a>');",NULL,NULL,NULL)==SQLITE_OK);
     sqlite3_close(db);MailStore *store=Open(dir);
     EXPECT(Num([store one:@"PRAGMA user_version" args:@[]][@"user_version"])==8);
     EXPECT([[store html:@1] isEqual:@"<b>Visible text</b>"]);
     EXPECT([store search:@{@"query":@"visib"} account:@1].count==1);
+    Record old=[store messages:@1 thread:@"c" message:nil].firstObject;
+    EXPECT([Parsed(Bytes(old[@"body_links"])) isEqual:@[@[@11,@19,@"https://example.test/info"]]]);
+    EXPECT([MessageLinks(old) isEqual:@[@{@"url":@"https://example.test/info",@"name":@"Voir ça"}]]);
+    Record empty=[store messages:@1 thread:@"d" message:nil].firstObject;
+    EXPECT([UnsubscribeLink(empty) isEqual:@"https://example.test/leave"]);
+    EXPECT([store search:@{@"query":@"unsubscribe"} account:@1].count==1);
     EXPECT(![store transaction:^BOOL{
         EXPECT([store account:@"rolled-back@example.test" create:YES]);return NO;
     }]);
@@ -29,6 +38,25 @@ static void Schema(NSString *dir){
     EXPECT(!SaveFile(file,Bytes(@"second"),NO));EXPECT([String(ReadFile(file,512)) isEqual:@"original"]);
     EXPECT(!ReadFile(file,1));EXPECT(!symlink(file.fileSystemRepresentation,Join(dir,@"link").fileSystemRepresentation));
     EXPECT(!ReadFile(Join(dir,@"link"),512));
+}
+static void ResumeRefresh(NSString *dir){
+    // A schema-8 store can still have schema 5's unfinished refresh queue.
+    MailStore *store=Open(dir);
+    Record account=[store account:@"old@example.test" create:YES];
+    EXPECT([store save:@{@"gmail_id":@"saved",@"thread_id":@"saved",@"body_text":@"Open",
+        @"body_html":@"<a href='https://example.test/open'>Open</a>"} account:account[@"id"]]);
+    EXPECT([store execute:@"CREATE TABLE body_refresh(message_id INTEGER PRIMARY KEY)" args:@[]]);
+    EXPECT([store execute:@"INSERT INTO body_refresh SELECT id FROM messages" args:@[]]);
+    EXPECT([store execute:@"CREATE TRIGGER interrupt BEFORE DELETE ON body_refresh BEGIN SELECT RAISE(ABORT,'interrupted'); END" args:@[]]);
+    MailStore *interrupted=[[MailStore alloc]initAt:dir readOnly:NO fixture:YES];
+    EXPECT(interrupted.error.length&&[store one:@"SELECT * FROM body_refresh" args:@[]]);
+    EXPECT(![store one:@"SELECT body_links FROM messages" args:@[]][@"body_links"]);
+    EXPECT([store execute:@"DROP TRIGGER interrupt" args:@[]]);
+    store=Open(dir);
+    EXPECT(![store one:@"SELECT 1 FROM sqlite_master WHERE name='body_refresh'" args:@[]]);
+    Record row=[store messages:account[@"id"] thread:@"saved" message:nil].firstObject;
+    EXPECT([Parsed(Bytes(row[@"body_links"])) isEqual:@[@[@0,@4,@"https://example.test/open"]]]);
+    EXPECT([MessageLinks(row).firstObject[@"name"] isEqual:@"Open"]);
 }
 static void Seed(NSString *dir){
     MailStore *store=Open(dir);
@@ -77,6 +105,17 @@ static void MIME(void){
     }
     Record html=ParseMIME(Bytes(@"Content-Type: text/html; charset=utf-8\r\n\r\n<p>Hello <a href=\"https://example.test/leave\">Unsubscribe</a></p>"));
     EXPECT([UnsubscribeLink(html) isEqual:@"https://example.test/leave"]);
+    EXPECT([Parsed(Bytes(html[@"body_links"])) isEqual:@[@[@6,@17,@"https://example.test/leave"]]]);
+    NSString *body=@"🌙 Café Voir ça";
+    for(NSString *json in @[@"[[11,19,\"https://example.test/info\"]]",
+                          @"[{\"start\":11,\"end\":19,\"url\":\"https://example.test/info\"}]"]){
+        NSArray *links=MessageLinks(@{@"body_text":body,@"body_links":json});
+        EXPECT([links isEqual:@[@{@"url":@"https://example.test/info",@"name":@"Voir ça"}]]);
+    }
+    NSString *url=@"https://example.test/info";
+    NSArray *bad=@[@[@1,@19,url],@[@10,@90,url],@[@11,@11,url],@[@11,@19,@"file:///tmp/bad"],
+        @[@YES,@19,url],@[@(11.5),@19,url],@[@11,@19],@{@"url":url,@"end":@19}];
+    EXPECT(!MessageLinks(@{@"body_text":body,@"body_links":String(Json(bad))}).count);
     EXPECT([MessageLinks(@{@"body_text":@"View https://example.test/a."}) count]==1);
     EXPECT(![MessageLinks(@{@"body_text":@"file:///etc/mail"}) count]);
     NSString *safe=SafeHTML(@"<script>window.location='https://invalid.test'</script><img width='1' src='x'><b>Body</b>",NO);
@@ -173,40 +212,56 @@ static void Cloud(NSString *dir){
     MailStore *store=Open(dir);Record account=[store account:@"me@example.test" create:YES];id key=account[@"id"];
     MailRemote *remote=[[MailRemote alloc]initWithStore:store account:account];
     remote.login=@{@"user":@"fixture",@"password":@"unused"};
-    __block BOOL seen=NO,changedFolder=NO;
+    __block BOOL seen=NO,changedFolder=NO,invalidDate=NO,duplicate=NO;
     __block int attempts=0,searches=0;
     remote.transport=^NSData *(NSString *method,NSString *folder,Record headers,NSData *literal,NSInteger *status){
         EXPECT([method isEqual:@"IMAP"]);NSString *cmd=headers[@"command"];*status=200;
         if([cmd hasPrefix:@"LIST"])return Json(@[@{@"line":@"* LIST (\\Inbox) \"/\" \"INBOX\""},@{@"line":@"* LIST () \"/\" \"Family Notes\""}]);
         if([cmd hasPrefix:@"SELECT"])return Json(@[@{@"line":changedFolder?@"* OK [UIDVALIDITY 99]":@"* OK [UIDVALIDITY 77]"},
-            @{@"line":@"* 1 EXISTS"},@{@"line":@"* OK [UIDNEXT 43]"},@{@"line":seen?@"* OK [HIGHESTMODSEQ 1235]":@"* OK [HIGHESTMODSEQ 1234]"}]);
+            @{@"line":@"* 1 EXISTS"},@{@"line":@"* OK [UIDNEXT 43]"},
+            @{@"line":[NSString stringWithFormat:@"* OK [HIGHESTMODSEQ %d]",duplicate?1237:invalidDate?1236:seen?1235:1234]}]);
         if([cmd hasPrefix:@"UID SEARCH SINCE"])searches++;
-        if([cmd hasPrefix:@"UID SEARCH SINCE"])return Json(@[@{@"line":[folder isEqual:@"INBOX"]?@"* SEARCH 42":@"* SEARCH"}]);
+        if([cmd hasPrefix:@"UID SEARCH SINCE"])return Json(@[@{@"line":duplicate||[folder isEqual:@"INBOX"]?@"* SEARCH 42":@"* SEARCH"}]);
         if([cmd hasPrefix:@"UID FETCH 42"]){
-            EXPECT([folder isEqual:@"INBOX"]);BOOL raw=[cmd containsString:@"BODY.PEEK[]"];
-            if(raw)attempts++;
-            NSString *line=seen?@"* 1 FETCH (UID 42 FLAGS (\\Seen))":@"* 1 FETCH (UID 42 FLAGS ())";
+            EXPECT(duplicate||[folder isEqual:@"INBOX"]);BOOL raw=[cmd containsString:@"BODY.PEEK[]"];
+            if(raw)attempts++;else EXPECT([cmd containsString:@"INTERNALDATE"]);
+            NSString *date=invalidDate?@"31-Feb-2026 20:00:00 +0000":seen?@"12-Dec-2026 10:30:04 -0700":@" 2-Dec-2026 15:40:00 +0530";
+            if(duplicate)date=[folder isEqual:@"INBOX"]?@" 2-Dec-2026 15:40:00 +0530":@"12-Dec-2026 10:30:04 +0000";
+            NSString *line=[NSString stringWithFormat:@"* 1 FETCH (UID 42 FLAGS (%@) INTERNALDATE \"%@\")",seen?@"\\Seen":@"",date];
             return Json(@[@{@"line":line,@"literal":Base64URL(raw?Wire():Bytes([Header() stringByAppendingString:@"\r\n"]))}]);
         }
         if([cmd isEqual:@"UID STORE 42 +FLAGS.SILENT (\\Seen)"]){seen=YES;return Json(@[]);}
         EXPECT(NO);return nil;
     };
     EXPECT([remote sync:90]&&attempts==1&&searches==2);
-    EXPECT([remote sync:90]&&attempts==1&&searches==2);
     NSString *thread=ParseMIME(Wire())[@"thread_id"];
     Record m=[store messages:key thread:thread message:nil].firstObject;
+    EXPECT(Num(m[@"internal_date"])==1796206200000LL); // Header has a different day.
+    EXPECT([store execute:@"UPDATE messages SET internal_date=0 WHERE id=?" args:@[m[@"id"]]]);
+    EXPECT([remote sync:90]&&attempts==1&&searches==2); // Cached listing repairs earlier imports.
+    EXPECT(Num([store messages:key thread:thread message:nil].firstObject[@"internal_date"])==1796206200000LL);
     EXPECT([m[@"labels"] containsObject:@"UNREAD"]);
     EXPECT([String([remote attachment:At(m[@"attachments"],0) message:m]) isEqual:@"attachment"]);
     changedFolder=YES;EXPECT(![remote attachment:At(m[@"attachments"],0) message:m]);changedFolder=NO;
     EXPECT([store change:Change(account,thread,@"",@"UNREAD") queue:YES]);
     EXPECT([remote sync:90]&&seen&&attempts==2&&searches==4);
     EXPECT([[store messages:key thread:thread message:nil].firstObject[@"labels"] isEqual:@[@"INBOX"]]);
+    EXPECT(Num([store messages:key thread:thread message:nil].firstObject[@"internal_date"])==1797096604000LL);
+    invalidDate=YES;EXPECT([remote sync:90]&&attempts==2);
+    EXPECT(Num([store messages:key thread:thread message:nil].firstObject[@"internal_date"])==1797096604000LL);
     EXPECT([store change:Change(account,thread,@"Folder_Family Notes",@"") queue:NO]);
     EXPECT([[store messages:key thread:thread message:nil].firstObject[@"labels"] containsObject:@"Folder_Family Notes"]);
     EXPECT([store threads:key label:@"Folder_Family Notes" query:@"" limit:10].count==1);
+    duplicate=YES;EXPECT([remote sync:90]&&attempts==2);
+    NSArray *copies=[store messages:key thread:thread message:nil];
+    EXPECT(copies.count==1&&Num(copies.firstObject[@"internal_date"])==1797071404000LL);
+    EXPECT([copies.firstObject[@"labels"] containsObject:@"INBOX"]&&[copies.firstObject[@"labels"] containsObject:@"Folder_Family Notes"]);
 }
 static void Shortcuts(NSString *dir){
     MailStore *store=Open(dir);EXPECT([store demo]);
+    MailHost *fresh=[[MailHost alloc]initWithStore:store options:@{@"demo":@YES}];
+    EXPECT(!Flag(fresh.settings[@"show_original"])&&!Flag(fresh.settings[@"remote_images"]));
+    [fresh close];
     EXPECT(SaveFile(Join(dir,@"shortcuts.json"),Json(@{@"next":@[@"x"]}),NO));
     EXPECT(SaveFile(Join(dir,@"settings.json"),Json(@{@"show_original":@YES,@"remote_images":@NO}),NO));
     MailHost *host=[[MailHost alloc]initWithStore:store options:@{@"demo":@YES}];
@@ -222,9 +277,9 @@ int main(int argc,const char **argv){
     @autoreleasepool{
         EXPECT(argc==2&&Flag(NSProcessInfo.processInfo.environment[@"MAIL_DUNE_FIXTURE"]));
         NSString *root=@(argv[1]);EXPECT([root.lastPathComponent hasPrefix:@"tests."]);
-        Schema(Join(root,@"schema"));Seed(Join(root,@"cli"));MIME();
+        Schema(Join(root,@"schema"));ResumeRefresh(Join(root,@"refresh"));Seed(Join(root,@"cli"));MIME();
         Gmail(Join(root,@"gmail"));HeaderImport(Join(root,@"large"));Cloud(Join(root,@"icloud"));Shortcuts(Join(root,@"keyboard"));
-        puts("PASS SQLite v1→v8, FTS, MIME, draft headers, mock Gmail + iCloud, change queues and shortcuts");
+        puts("PASS SQLite v1→v8, link formats + interrupted refresh, FTS, MIME, draft headers, mock Gmail + iCloud delivery dates, change queues and shortcuts");
     }
     return 0;
 }

@@ -53,6 +53,7 @@ NSString *SHA256(NSData *bytes);
 NSString *Base64URL(NSData *data);
 NSData *Decode64(NSString *text);
 NSString *BodyText(NSString *html);
+NSString *EncodedBodyLinks(NSString *text,NSString *html);
 NSArray *MessageLinks(Record message);
 NSString *UnsubscribeLink(Record message);
 NSString *SafeHTML(NSString *markup,BOOL images);

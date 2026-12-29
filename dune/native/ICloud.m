@@ -279,9 +279,13 @@ static size_t ReadMIME(char *out,size_t size,size_t count,void *context){
         if(self.progress)self.progress([NSString stringWithFormat:@"Updating iCloud %lu of %lu",(unsigned long)++n,(unsigned long)entries.count]);
         Record entry=entries[identifier];NSArray *labels=[entry[@"labels"] array];
         Record copy=[entry[@"copies"] firstObject];
-        Record saved=[store one:@"SELECT id,body_pending FROM messages WHERE account_id=? AND gmail_id=?" args:@[account,identifier]];
+        Record saved=[store one:@"SELECT id,body_pending,internal_date FROM messages WHERE account_id=? AND gmail_id=?" args:@[account,identifier]];
+        NSNumber *date=entry[@"internal_date"];
         if(saved&&!Flag(saved[@"body_pending"])){
             if(![store relabel:account message:identifier labels:labels])return NO;
+            // Repair earlier imports without downloading their MIME again.
+            if(date&&![date isEqual:saved[@"internal_date"]]&&
+               ![store execute:@"UPDATE messages SET internal_date=? WHERE id=?" args:@[date,saved[@"id"]]])return NO;
             NSString *prefix=[NSString stringWithFormat:@"%@:%@:",copy[@"validity"],copy[@"uid"]];
             if(![store execute:@"UPDATE attachments SET gmail_attachment_id=?1||part_id||'@'||?2 "
                 "WHERE message_id=?3 AND gmail_attachment_id IS NOT (?1||part_id||'@'||?2)"
@@ -290,6 +294,7 @@ static size_t ReadMIME(char *out,size_t size,size_t count,void *context){
         }
         Row message=[ParseMIME(Raw(connection,copy)) mutableCopy];if(!message)return NO;
         message[@"gmail_id"]=identifier;message[@"thread_id"]=entry[@"thread_id"];message[@"labels"]=labels;
+        message[@"internal_date"]=date?:saved[@"internal_date"]?:message[@"internal_date"];
         for(Row item in message[@"attachments"])item[@"gmail_attachment_id"]=[NSString stringWithFormat:@"%@:%@:%@@%@",copy[@"validity"],copy[@"uid"],item[@"part_id"],copy[@"folder"]];
         if(![store save:message account:account])return NO;
     }

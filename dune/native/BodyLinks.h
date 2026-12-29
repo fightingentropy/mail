@@ -4,8 +4,8 @@ static BOOL WebURL(NSString *text){
     NSURL *url=[NSURL URLWithString:text];
     return [@[@"https",@"http"] containsObject:url.scheme.lowercaseString?:@""]&&url.host.length&&!url.user&&!url.password;
 }
-static NSArray *Anchors(NSString *text,NSString *html){
-    if(!html.length||!text.length||html.length>4*1024*1024)return @[];
+NSString *EncodedBodyLinks(NSString *text,NSString *html){
+    if(!html.length||!text.length||html.length>4*1024*1024)return nil;
     NSRegularExpression *regex=[NSRegularExpression regularExpressionWithPattern:
         @"(?is)<a\\b[^>]{0,4096}?\\bhref\\s*=\\s*[\"'](https?://[^\"'<>\\s]{1,4096})[\"'][^>]{0,4096}>(.{1,4096}?)</a\\s*>"
         options:0 error:NULL];
@@ -18,18 +18,30 @@ static NSArray *Anchors(NSString *text,NSString *html){
         NSRange range=[text rangeOfString:name options:0 range:NSMakeRange(index,text.length-index)];
         if(range.location==NSNotFound)return;
         NSUInteger start=offset+Bytes([text substringWithRange:NSMakeRange(index,range.location-index)]).length;
-        index=NSMaxRange(range);offset=start+Bytes(name).length;
-        [links addObject:@{@"start":@(start),@"end":@(offset),@"url":url}];
+        index=NSMaxRange(range);offset=start+Bytes([text substringWithRange:range]).length;
+        // Schema 8 stores triples of UTF-8 byte offsets and the destination.
+        [links addObject:@[@(start),@(offset),url]];
     }];
-    return links;
+    return links.count?String(Json(links)):nil;
+}
+static BOOL ValidOffset(id value,NSUInteger length){
+    return [value isKindOfClass:NSNumber.class]&&CFGetTypeID((__bridge CFTypeRef)value)!=CFBooleanGetTypeID()&&
+        [value doubleValue]==[value unsignedIntegerValue]&&[value unsignedIntegerValue]<=length;
 }
 NSArray *MessageLinks(Record message){
     NSString *body=Text(message[@"body_text"]);NSData *data=Bytes(body);NSMutableArray *result=[NSMutableArray new];
     NSMutableSet *seen=[NSMutableSet new];
     for(id item in List(Parsed(Bytes(Text(message[@"body_links"]))))){
-        Record a=Map(item);NSUInteger start=Num(a[@"start"]),end=Num(a[@"end"]);
-        if(end<=start||end>data.length||end-start>8192||result.count>=128)continue;
-        NSString *label=String([data subdataWithRange:NSMakeRange(start,end-start)]),*url=Text(a[@"url"]);
+        if(result.count>=128)break;
+        // Early Dune builds used named fields. Accept those rows in place too.
+        NSArray *triple=List(item);Record fields=Map(item);
+        id first=triple.count==3?triple[0]:fields[@"start"];
+        id last=triple.count==3?triple[1]:fields[@"end"];
+        if(!ValidOffset(first,data.length)||!ValidOffset(last,data.length))continue;
+        NSUInteger start=[first unsignedIntegerValue],end=[last unsignedIntegerValue];
+        if(end<=start||end-start>8192)continue;
+        NSString *url=Text(triple.count==3?triple[2]:fields[@"url"]);
+        NSString *label=String([data subdataWithRange:NSMakeRange(start,end-start)]);
         if(!label.length||!WebURL(url)||[seen containsObject:url])continue;
         [result addObject:@{@"name":label,@"url":url}];[seen addObject:url];
     }

@@ -131,24 +131,36 @@ static NSNumber *Day(NSString *s){
             }]){_error=@"Could not upgrade the mail database. The current migration was rolled back.";return self;}
         }
         if([self one:@"SELECT name FROM sqlite_master WHERE name='body_refresh'" args:@[]]){
-            while(YES){
-                NSArray *rows=[self rows:@"SELECT r.message_id, m.body_text, b.html FROM body_refresh r LEFT JOIN messages m ON m.id=r.message_id LEFT JOIN message_bodies b ON b.message_id=r.message_id LIMIT 50" args:@[]];
-                if(!rows.count)break;
+            // A schema-5 refresh may have been interrupted after the SQL
+            // migrations reached version 8. Commit text, links and dequeue
+            // together so a failed batch remains available on the next open.
+            __block BOOL done=NO;
+            while(!done)@autoreleasepool{
                 if(![self transaction:^BOOL{
-                    for(Record row in rows){
+                    NSArray *rows=[self rows:@"SELECT r.message_id, m.body_text, b.html FROM body_refresh r LEFT JOIN messages m ON m.id=r.message_id LEFT JOIN message_bodies b ON b.message_id=r.message_id LIMIT 50" args:@[]];
+                    if(!rows)return NO;
+                    if(!rows.count){
+                        done=YES;
+                        return [self execute:@"DROP TABLE body_refresh" args:@[]];
+                    }
+                    for(Record row in rows)@autoreleasepool{
                         id key=row[@"message_id"],value=row[@"html"];
                         NSString *html=[value isKindOfClass:NSData.class]?String(Deflate(value,NO)):Text(value);
                         if([value isKindOfClass:NSString.class]&&html.length){
                             NSData *compressed=Deflate(Bytes(html),YES);
                             if(compressed&&![self execute:@"UPDATE message_bodies SET html=? WHERE message_id=?" args:@[compressed,key]])return NO;
                         }
-                        if(!Trim(row[@"body_text"]).length&&html.length&&![self execute:@"UPDATE messages SET body_text=? WHERE id=?" args:@[BodyText(html),key]])return NO;
+                        if(html.length&&row[@"body_text"]){
+                            NSString *old=row[@"body_text"],*text=Trim(old).length?old:BodyText(html);
+                            NSString *links=EncodedBodyLinks(text,html);
+                            if((links.length||![text isEqual:old])&&![self execute:@"UPDATE messages SET body_text=?, body_links=? WHERE id=?"
+                                args:@[text,links?:NSNull.null,key]])return NO;
+                        }
                         if(![self execute:@"DELETE FROM body_refresh WHERE message_id=?" args:@[key]])return NO;
                     }
                     return YES;
                 }])return self;
             }
-            [self execute:@"DROP TABLE IF EXISTS body_refresh" args:@[]];
         }
     }
     return self;

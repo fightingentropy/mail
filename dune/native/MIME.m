@@ -145,8 +145,7 @@ Record ParseGmail(Record raw){
     message[@"message_id_header"]=headers[@"message-id"];message[@"in_reply_to"]=headers[@"in-reply-to"];message[@"references_header"]=headers[@"references"];
     NSMutableArray *files=[NSMutableArray new];Extract(part,message,files,0);message[@"attachments"]=files;
     if(!Trim(message[@"body_text"]).length)message[@"body_text"]=BodyText(Text(message[@"body_html"]));
-    NSArray *links=Anchors(Text(message[@"body_text"]),Text(message[@"body_html"]));
-    if(links.count)message[@"body_links"]=String(Json(links));
+    message[@"body_links"]=EncodedBodyLinks(Text(message[@"body_text"]),Text(message[@"body_html"]));
     message[@"snippet"]=Or(raw[@"snippet"],Clipped([Words(Text(message[@"body_text"])) componentsJoinedByString:@" "],180));
     return message;
 }
