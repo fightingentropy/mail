@@ -65,3 +65,7 @@ The JSON interface exposes status, search, read_thread, read_message, list_label
 The inbox shows plain text. HTML opens in a separate script-disabled WebKit window with a nonpersistent data store. Settings control images and the separate reader's default layout. External images are disabled on new profiles and may reveal that a message has been read when enabled. A native reader shows the full text of messages that exceed the main pane's 64 KiB preview. Quick Look handles selected images, PDF and text files. Other downloaded types are revealed in Finder.
 
 This port has been tested with synthetic mail. Real OAuth, Keychain migration prompts, live Gmail and iCloud sync, SMTP delivery and interactive confirmation dialogs still need verification with a consenting account owner. Long imports depend on provider limits. Existing server drafts can be read in Drafts. The composer can update drafts created during the current compose session. It does not reopen arbitrary server drafts for editing. The separate web app has its own storage and deployment.
+
+## Continuous integration
+
+The Apple silicon job always runs native, provider and migration checks. To run the packaged Dune UI and CLI on hosted runners, set repository variables DUNE_SDK_URL and DUNE_SDK_SHA256 to an HTTPS archive and its digest. The tar.gz must contain the SDK and matching source tree at its root. The release workflow requires these variables and verifies the tag against the bundle version. Local builds use the installed SDK. No repository secret is needed for an offline fixture run.

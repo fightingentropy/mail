@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a tag such as v0.2.0 builds Mail.app and publishes it as a GitHub
-# release. The tag must match the version in Cargo.toml.
+# release. The tag must match the desktop bundle version.
 on:
   push:
     tags: ["v*"]
@@ -23,28 +23,21 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: 1.98.0
-      - uses: Swatinem/rust-cache@v2
-      - name: The tag is the version in Cargo.toml
+      - name: Install the pinned Dune SDK
+        env:
+          DUNE_SDK_URL: ${{ vars.DUNE_SDK_URL }}
+          DUNE_SDK_SHA256: ${{ vars.DUNE_SDK_SHA256 }}
+        run: bash scripts/ci-sdk.sh
+      - name: Build and validate Mail
+        env:
+          MAIL_CODESIGN_IDENTITY: "-"
+          MAIL_DUNE_FIXTURE: "1"
         run: |
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match Cargo.toml's version $version." >&2
-            exit 1
-          fi
+          bash packaging/macos/build-app.sh
+          version="$(plutil -extract CFBundleShortVersionString raw dist/Mail.app/Contents/Info.plist)"
+          test "v$version" = "$GITHUB_REF_NAME"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-      - name: Tests
-        run: cargo test --locked --workspace
-      # No Developer ID is on the runner, so the script signs ad hoc.
-      - name: Build Mail.app
-        run: packaging/macos/build-app.sh
-      - name: Window smoke test
-        timeout-minutes: 3
-        run: |
-          dist/Mail.app/Contents/MacOS/mail --demo --screenshot "$RUNNER_TEMP/window.png"
-          test -s "$RUNNER_TEMP/window.png"
+          bash dune/tests/run.sh "$PWD/dist/Mail.app/Contents/MacOS/mail"
       - name: Archive
         run: |
           archive="Mail-$VERSION-arm64.zip"
@@ -57,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<'EOF'
-          Mail.app for Apple Silicon Macs (macOS 13 or later).
+          Mail.app for Apple Silicon Macs (macOS 15 or later).
 
           This build is not notarized, so macOS won't open it on a double
           click the first time: right-click Mail.app, choose Open, then Open

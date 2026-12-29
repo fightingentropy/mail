@@ -1,3 +1,5 @@
+> Historical Rust client at cec77ac. See [the current desktop guide](../dune/README.md) for building, testing and using Mail.
+
 # How Mail works
 
 I wrote the first version for a single Gmail account. The Mac app now

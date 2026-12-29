@@ -1,3 +1,5 @@
+> Historical Rust client at cec77ac. See [the current desktop guide](../dune/README.md) for building, testing and using Mail.
+
 # Mail for Mac
 
 [Try the sample inbox or connect Gmail](../README.md) before you start.

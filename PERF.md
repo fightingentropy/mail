@@ -1,3 +1,5 @@
+> Historical Rust client at cec77ac. See [the current desktop guide](dune/README.md) for building, testing and using Mail.
+
 # Performance pass, 22 December 2026
 
 Machine: MacBook Pro, Apple M4 Pro, 48 GB, macOS 27.2.1, Rust 1.98.0, release
