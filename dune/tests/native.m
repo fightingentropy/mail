@@ -257,6 +257,78 @@ static void Cloud(NSString *dir){
     EXPECT(copies.count==1&&Num(copies.firstObject[@"internal_date"])==1797071404000LL);
     EXPECT([copies.firstObject[@"labels"] containsObject:@"INBOX"]&&[copies.firstObject[@"labels"] containsObject:@"Folder_Family Notes"]);
 }
+// Capture the exact handoff without opening windows or connecting to an account.
+@interface DraftDemo : MailHost
+@property Record captured,origin;
+@end
+@implementation DraftDemo
+- (void)compose:(Record)draft from:(Record)account{self.captured=draft;self.origin=account;}
+@end
+static void EditCopy(NSString *dir){
+    MailStore *store=Open(dir);EXPECT([store demo]);
+    DraftDemo *host=[[DraftDemo alloc]initWithStore:store options:@{@"demo":@YES}];
+    EXPECT(host.accounts.count==2&&!host.account);
+    [host show:46 item:0];EXPECT(!host.captured);
+    [host run:1 item:3 value:@""];EXPECT([host.label isEqual:@"DRAFT"]);
+    [host show:46 item:0];
+    EXPECT([host.captured[@"subject"] isEqual:@"Open rehearsal"]&&[host.captured[@"body"] hasPrefix:@"Hi Nora,"]);
+    EXPECT([host.origin[@"email"] isEqual:@"sam@example.test"]&&!host.captured[@"to"]&&!host.account);
+    host.captured=nil;
+    // Reuse a message ID across accounts. Include a delivered message in the
+    // same thread and text beyond the reader's quoted and 64 KiB previews.
+    Record other=host.accounts.lastObject;id owner=other[@"id"];
+    NSString *text=[@"Résumé\n> quoted text\n" stringByPaddingToLength:70000 withString:@"x" startingAtIndex:0];
+    Row input=[@{@"gmail_id":@"t12",@"thread_id":@"t12",@"subject":@"Different draft",@"body_text":text,
+        @"labels":@[@"DRAFT"],@"internal_date":Now(),@"from_addr":@"alias@example.test",
+        @"to_addrs":@"old@example.test",@"cc_addrs":@"secret@example.test",@"message_id_header":@"<original@fixture.test>",
+        @"body_html":@"<b>Styled content</b>",@"attachments":@[@{@"filename":@"private.txt",@"part_id":@"1"}]} mutableCopy];
+    EXPECT([store save:input account:owner]);
+    EXPECT([store save:@{@"gmail_id":@"delivery",@"thread_id":@"t12",@"subject":@"Sent",@"body_text":@"Never copy this.",
+        @"labels":@[@"SENT"],@"internal_date":@1} account:owner]);
+    [host refresh];
+    for(NSUInteger i=0;i<host.threads.count;i++)if([host.threads[i][@"account_id"] isEqual:owner])[host select:i];
+    EXPECT(host.messages.count==2);
+    [host show:46 item:0];EXPECT(!host.captured);
+    [host show:46 item:1];
+    EXPECT([host.origin[@"id"] isEqual:owner]&&!host.account);
+    EXPECT([host.captured isEqual:@{@"draft_copy":@YES,@"body":text,@"subject":@"Different draft"}]);
+    EXPECT(!host.children.count&&![store rows:@"SELECT * FROM pending_changes" args:@[]].count);
+    // The original ID never reaches either provider. Explicitly supplying a
+    // new recipient permits a create operation only. Any send or delete fails.
+    MailRemote *gmail=[[MailRemote alloc]initWithStore:store account:host.origin];gmail.token=@"mock";
+    __block int creates=0;
+    gmail.transport=^NSData *(NSString *method,NSString *url,Record headers,NSData *body,NSInteger *status){
+        EXPECT([method isEqual:@"POST"]&&[url hasSuffix:@"/drafts"]);
+        Record payload=Map(Parsed(body))[@"message"];
+        EXPECT(!payload[@"threadId"]);
+        NSData *raw=Decode64(payload[@"raw"]);
+        EXPECT([String(raw) containsString:@"To: review@example.test"]);
+        EXPECT(![String(raw) containsString:@"old@example.test"]&&![String(raw) containsString:@"secret@example.test"]);
+        EXPECT(![String(raw) containsString:@"original@fixture.test"]);
+        EXPECT([ParseMIME(raw)[@"body_text"] isEqual:text]);
+        creates++;*status=200;return Json(@{@"id":@"fresh-draft"});
+    };
+    EXPECT(![gmail draft:host.captured replace:nil]&&!creates);
+    Row edited=[host.captured mutableCopy];edited[@"to"]=@"review@example.test";
+    EXPECT([[gmail draft:edited replace:nil] isEqual:@"fresh-draft"]&&creates==1);
+    MailRemote *cloud=[[MailRemote alloc]initWithStore:store account:host.origin];cloud.login=@{@"user":@"mock",@"password":@"unused"};
+    cloud.transport=^NSData *(NSString *method,NSString *folder,Record headers,NSData *body,NSInteger *status){
+        EXPECT([method isEqual:@"IMAP"]);NSString *cmd=headers[@"command"];*status=200;
+        if([cmd hasPrefix:@"LIST"])return Json(@[@{@"line":@"* LIST (\\Drafts) \"/\" \"Drafts\""}]);
+        EXPECT([cmd hasPrefix:@"APPEND \"Drafts\""]&&![String(body) containsString:@"original@fixture.test"]);
+        creates++;return Json(@[]);
+    };
+    EXPECT([[cloud draft:edited replace:nil] hasSuffix:@"@mail.local>"]&&creates==2);
+    EXPECT([[store messages:owner thread:nil message:@"t12"].firstObject isEqual:host.messages[1]]);
+    // Reject an obsolete snapshot, an incomplete body and a removed label.
+    host.captured=nil;input[@"body_text"]=@"Updated elsewhere";EXPECT([store save:input account:owner]);
+    [host show:46 item:1];EXPECT(!host.captured&&[host.notice containsString:@"changed"]);
+    input[@"body_pending"]=@YES;EXPECT([store save:input account:owner]);
+    [host show:46 item:1];EXPECT(!host.captured&&[host.notice containsString:@"syncing"]);
+    EXPECT([store relabel:owner message:@"t12" labels:@[@"SENT"]]);
+    [host show:46 item:1];EXPECT(!host.captured);
+    [host close];
+}
 static void Shortcuts(NSString *dir){
     MailStore *store=Open(dir);EXPECT([store demo]);
     MailHost *fresh=[[MailHost alloc]initWithStore:store options:@{@"demo":@YES}];
@@ -279,7 +351,8 @@ int main(int argc,const char **argv){
         NSString *root=@(argv[1]);EXPECT([root.lastPathComponent hasPrefix:@"tests."]);
         Schema(Join(root,@"schema"));ResumeRefresh(Join(root,@"refresh"));Seed(Join(root,@"cli"));MIME();
         Gmail(Join(root,@"gmail"));HeaderImport(Join(root,@"large"));Cloud(Join(root,@"icloud"));Shortcuts(Join(root,@"keyboard"));
-        puts("PASS SQLite v1→v8, link formats + interrupted refresh, FTS, MIME, draft headers, mock Gmail + iCloud delivery dates, change queues and shortcuts");
+        EditCopy(Join(root,@"copy"));
+        puts("PASS SQLite v1→v8, link formats + interrupted refresh, FTS, MIME, draft headers, draft copies, mock Gmail + iCloud delivery dates, change queues and shortcuts");
     }
     return 0;
 }

@@ -122,6 +122,30 @@ static void Settings(MailHost *host){
     if(!account){[self message:@"Choose an account first."];return;}
     [[[MailComposer alloc]initFor:self draft:draft from:account] present];
 }
+- (void)editDraftCopy:(Record)message{
+    // A thread can mix drafts and delivered messages. Use the exact message
+    // and its mailbox, even in All accounts. Never fall back to another sender.
+    id owner=message[@"account_id"];
+    if(!owner||!message[@"id"]||!Text(message[@"gmail_id"]).length||![List(message[@"labels"]) containsObject:@"DRAFT"]||
+       ![owner isEqual:self.thread[@"account_id"]]||![message[@"thread_id"] isEqual:self.thread[@"thread_id"]]||
+       (self.account&&![owner isEqual:self.account[@"id"]]))return;
+    Record account=nil;
+    for(Record candidate in self.accounts)if([candidate[@"id"] isEqual:owner]){account=candidate;break;}
+    if(!account){[self message:@"The draft’s mailbox is unavailable."];return;}
+    // Sync may have replaced or removed this draft since the reader opened.
+    Record fresh=[self.store one:@"SELECT m.body_text,m.subject,m.body_pending FROM messages m "
+        "JOIN message_labels l ON l.message_id=m.id AND l.label_id='DRAFT' JOIN accounts a ON a.id=m.account_id "
+        "WHERE m.account_id=? AND a.email=? AND m.id=? AND m.gmail_id=? AND m.thread_id=?"
+        args:@[owner,account[@"email"],message[@"id"],message[@"gmail_id"],message[@"thread_id"]]];
+    if(!fresh||![fresh[@"subject"] isEqual:message[@"subject"]]||![fresh[@"body_text"] isEqual:message[@"body_text"]]){
+        [self refresh];[self message:@"Draft changed. Review it before making a copy."];return;
+    }
+    if(Flag(fresh[@"body_pending"])){[self message:@"Wait for the draft to finish syncing."];return;}
+    if(!Trim(fresh[@"subject"]).length&&!Trim(fresh[@"body_text"]).length){[self message:@"No subject or text to copy."];return;}
+    // Start a new message. No recipient, reply headers or provider identifiers
+    // from the source may reach the composer or its save/discard operations.
+    [self compose:@{@"draft_copy":@YES,@"subject":fresh[@"subject"],@"body":fresh[@"body_text"]} from:account];
+}
 - (void)addAccount:(BOOL)cloud{
     if(self.store.fixture){[self message:@"Accounts are disabled in the sample mailbox."];return;}
     if(self.busy){[self message:@"Wait until the current sync finishes."];return;}
@@ -249,6 +273,7 @@ static void Settings(MailHost *host){
             [self message:@"Message copied"];break;
         }
         case 34:case 35:[self photo:action==34];break;
+        case 46:[self editDraftCopy:m];break;
         case 41:{
             NSArray *op=Resolve(self,item,NO);if(op)Invoke(self,op);break;
         }

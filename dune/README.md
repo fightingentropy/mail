@@ -18,6 +18,14 @@ The sample inbox uses a temporary folder with fictional messages. It disables ac
 
 Press ⌘K to search. Use J and K to move between conversations, E to archive, Z to undo, C to compose and R to reply. G followed by I opens Inbox. Press / for the shortcut editor or ⇧⌘P to find a command. Right-click a conversation for filing and reply actions. The ellipsis on a message opens the full reader, links and attachment actions.
 
+## Edit a draft as a copy
+
+Open **Drafts** and choose **Edit as copy** on the message you want. In the sample inbox, try **Open rehearsal**. The demo lets you edit locally with saving and sending disabled.
+
+The copy starts with the downloaded subject and full plain text, including quoted text. The sender stays in the original mailbox. Enter recipients again and review the text before saving. HTML formatting, attachments, embedded images and reply headers stay with the original. Use your provider’s editor to change those or to edit the original in place.
+
+Opening a copy makes no provider request. **Save copy** creates a new draft. Further saves in that window update the new draft. Discarding the copy leaves the original intact. **Send** opens a confirmation showing the sender and recipients for a separate message.
+
 ## Build and test
 
 ~~~sh
@@ -68,7 +76,7 @@ The JSON interface exposes status, search, read_thread, read_message, list_label
 
 The inbox shows plain text. The separate reader honors saved choices for original HTML and remote images. If a preference is missing, including after an upgrade, Mail defaults to plain text and keeps remote images off. You can change either preference in Settings. Loading remote images can tell the sender that you opened the message. HTML opens in a script-disabled WebKit window with a nonpersistent data store. A native reader shows the full text of messages that exceed the main pane's 64 KiB preview. Quick Look handles selected images, PDF and text files. Other downloaded types are revealed in Finder.
 
-This port has been tested with synthetic mail. Real OAuth, Keychain migration prompts, live Gmail and iCloud sync, SMTP delivery and interactive confirmation dialogs still need verification with a consenting account owner. Long imports depend on provider limits. Existing server drafts can be read in Drafts. The composer can update drafts created during the current compose session. It does not reopen arbitrary server drafts for editing. The separate web app has its own storage and deployment.
+This port has been tested with synthetic mail. Real OAuth, Keychain migration prompts, live Gmail and iCloud sync, SMTP delivery and interactive confirmation dialogs still need verification with a consenting account owner. Long imports depend on provider limits. The separate web app has its own storage and deployment.
 
 ## Continuous integration
 

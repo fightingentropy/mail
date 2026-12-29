@@ -27,6 +27,12 @@ fn letter_view(s: State, mut v: ui.View<Msg>, i: u64) {
             v.text("time",m.date,font(mut v,12.0,muted(s)))
             icon(s,mut v,"options","ellipsis","Message options",.Action(30,i))
         }
+        if m.flags/32%2==1 {
+            v.row("draft",ui.Box { h:.Fixed(40.0),gap:10.0,align:.Center }) { mut v =>
+                v.text("label","Draft",font(mut v,13.0,muted(s),true))
+                button(s,mut v,"editCopy","Edit as copy",.Action(46,i),true)
+            }
+        }
         v.text_box("body",m.body,.Fill,.Hug,font(mut v,15.5,ink(s)))
         if m.flags/4%2==1 {
             button(s,mut v,"more",if m.flags/8%2==1 { "Hide quoted text" } else { "Show quoted text" },.Action(22,i))

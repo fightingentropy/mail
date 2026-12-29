@@ -355,6 +355,7 @@ static NSNumber *Day(NSString *s){
                 NSString *thread=[NSString stringWithFormat:@"t%lu",(unsigned long)n];
                 NSString *body=n==1?@"Your confirmation is QX7. Seat 14A by the window. Please arrive 15 minutes before departure.":
                     n==0?@"Hi Sam,\n\nThe forecast looks excellent. Let’s meet by the harbor at ten and follow the coastal path to the lighthouse.\n\nI’ll bring lunch and a spare map. Can you bring the camera?\n\nNora":
+                    n==12?@"Hi Nora,\n\nWould you like to join me at the open rehearsal on Thursday?\n\nSam":
                     [NSString stringWithFormat:@"Hi Sam,\n\nHere are the details for %@. I saved a seat for you.\n\nSee you soon,\n%@",[subjects[n] lowercaseString],names[n%names.count]];
                 NSMutableArray *labels=[NSMutableArray arrayWithObject:n==11?@"TRASH":n==12?@"DRAFT":n==13?@"SENT":@"INBOX"];
                 if(n<5)[labels addObject:@"UNREAD"];if(n%3==1)[labels addObject:@"STARRED"];if(n==1)[labels addObject:@"Label_7"];
@@ -364,6 +365,7 @@ static NSNumber *Day(NSString *s){
                      @"snippet":Clipped([Words(body) componentsJoinedByString:@" "],120),@"message_id_header":[NSString stringWithFormat:@"<%@@example.test>",thread]} mutableCopy];
                 if(n==1){m[@"attachments"]=@[@{@"filename":@"ticket.txt",@"part_id":@"1",@"mime_type":@"text/plain",@"size":@30}];
                     m[@"body_html"]=@"<h1>Rail and Air</h1><p>Lisbon • Window seat 14A</p>";}
+                if(n==12){m[@"from_name"]=@"Sam";m[@"from_addr"]=email;m[@"to_addrs"]=@"nora@example.test";}
                 if(![self save:m account:account])return NO;
                 if(n==0){
                     m[@"gmail_id"]=@"reply0";m[@"subject"]=@"Re: Saturday by the sea";m[@"from_name"]=@"Sam";

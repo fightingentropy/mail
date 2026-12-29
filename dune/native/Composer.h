@@ -7,7 +7,7 @@
 @property NSButton *save,*send,*discard;
 @property Record draft,snapshot;
 @property NSString *identifier;
-@property BOOL pending;
+@property BOOL pending,draftCopy;
 @property NSArray *contacts;
 @end
 @implementation MailComposer
@@ -50,9 +50,21 @@
     result[@"subject"]=_subject.stringValue;result[@"body"]=_body.string;return result;
 }
 - (instancetype)initFor:(MailHost *)host draft:(Record)draft from:(Record)account{
-    if(!(self=[super initFor:host title:Text(draft[@"thread_id"]).length?@"Reply":@"New message" size:NSMakeSize(720,562)]))return nil;
+    BOOL copy=Flag(draft[@"draft_copy"]);
+    NSString *title=copy?@"Edit a copy":Text(draft[@"thread_id"]).length?@"Reply":@"New message";
+    if(!(self=[super initFor:host title:title size:NSMakeSize(720,copy?616:562)]))return nil;
+    _draftCopy=copy;
+    if(copy){
+        self.window.contentMinSize=NSMakeSize(560,454);
+        NSTextField *notice=[NSTextField wrappingLabelWithString:
+            @"The original draft stays unchanged. Only the subject and plain text are copied. Enter recipients again. Formatting and attachments stay with the original."];
+        notice.frame=NSMakeRect(22,552,676,54);notice.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;
+        [self.window.contentView addSubview:notice];
+        draft=@{@"body":Text(draft[@"body"]),@"subject":Text(draft[@"subject"])};
+    }
     _draft=draft;
-    NSArray *rows=[host.store rows:@"SELECT from_name,from_addr,to_addrs,cc_addrs FROM messages ORDER BY internal_date DESC LIMIT 2500" args:@[]];
+    NSArray *rows=[host.store rows:@"SELECT from_name,from_addr,to_addrs,cc_addrs FROM messages "
+        "WHERE (?1 IS NULL OR account_id=?1) ORDER BY internal_date DESC LIMIT 2500" args:@[copy?account[@"id"]:NSNull.null]];
     Row people=[NSMutableDictionary new];
     for(Record row in rows)for(NSString *key in @[@"to_addrs",@"cc_addrs",@"from_addr"])for(NSString *part in Addresses(row[key])){
         NSString *address=Address(part).lowercaseString;if(!ValidAddress(address))continue;
@@ -67,8 +79,8 @@
     NSView *view=self.window.contentView;Caption(view,@"From",NSMakeRect(22,515,64,23)).autoresizingMask=NSViewMinYMargin;
     _sender=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(87,514,615,28) pullsDown:NO];[view addSubview:_sender];
     _sender.autoresizingMask=NSViewMinYMargin|NSViewWidthSizable;
-    for(Record a in host.accounts){[_sender addItemWithTitle:a[@"email"]];_sender.lastItem.representedObject=a;}
-    [_sender selectItemWithTitle:account[@"email"]];_sender.enabled=!Text(draft[@"thread_id"]).length&&host.accounts.count>1;
+    for(Record a in copy?@[account]:host.accounts){[_sender addItemWithTitle:a[@"email"]];_sender.lastItem.representedObject=a;}
+    [_sender selectItemWithTitle:account[@"email"]];_sender.enabled=!Text(draft[@"thread_id"]).length&&_sender.numberOfItems>1;
     _to=(NSComboBox *)[self field:@"To" value:draft[@"to"] y:480 list:YES];
     _cc=(NSComboBox *)[self field:@"Cc" value:draft[@"cc"] y:446 list:YES];
     _bcc=(NSComboBox *)[self field:@"Bcc" value:draft[@"bcc"] y:412 list:YES];
@@ -76,7 +88,7 @@
     _body=Editor(view,Text(draft[@"body"]),NSMakeRect(22,68,675,298),YES);
     _status=Caption(view,host.store.fixture?@"Isolated demo. Sending is disabled.":@"",NSMakeRect(24,26,353,21));
     _status.autoresizingMask=NSViewWidthSizable;
-    _save=Button(view,@"Save draft",self,@selector(saveDraft:),NSMakeRect(478,17,115,34));
+    _save=Button(view,copy?@"Save copy":@"Save draft",self,@selector(saveDraft:),NSMakeRect(478,17,115,34));
     _send=Button(view,@"Send…",self,@selector(sendDraft:),NSMakeRect(595,17,107,34));
     _discard=Button(view,@"Discard",self,@selector(discardDraft:),NSMakeRect(377,17,97,34));
     for(NSButton *button in @[_save,_send,_discard])button.autoresizingMask=NSViewMinXMargin;
@@ -95,7 +107,8 @@
     _body.editable=!busy;
 }
 - (void)discardDraft:(id)sender{
-    if(_pending||!Confirm(@"Discard this draft?",_identifier.length?@"This also removes the saved draft on the server.":@"This message will be lost.",@"Discard"))return;
+    NSString *detail=_draftCopy?@"The original draft will stay in Drafts.":_identifier.length?@"This also removes the saved draft on the server.":@"This message will be lost.";
+    if(_pending||!Confirm(_draftCopy?@"Discard this copy?":@"Discard this draft?",detail,@"Discard"))return;
     if(!_identifier.length){[self close];return;}
     [self lock:YES];_status.stringValue=@"Discarding…";NSString *identifier=_identifier;
     [self.host deliver:_sender.selectedItem.representedObject job:^id(MailRemote *remote){
@@ -127,7 +140,7 @@
             [details appendFormat:@"%@   %@\n",key.capitalizedString,[addresses componentsJoinedByString:@", "]];
         }
         [details appendFormat:@"Subject   %@",Or(draft[@"subject"],@"(No subject)")];
-        if(!Confirm(@"Send this message?",details,@"Send"))return;
+        if(!Confirm(_draftCopy?@"Send this copy as a new message?":@"Send this message?",details,@"Send"))return;
     }
     [self lock:YES];_status.stringValue=send?@"Sending…":@"Saving…";
     NSString *prior=_identifier;
@@ -137,7 +150,7 @@
         BOOL sent=send&&[remote sendConfirmed:draft draftID:identifier];
         return @{@"id":identifier,@"sent":@(sent)};
     } completion:^(Record result,NSString *reason){
-        if(result){self.identifier=result[@"id"];self.snapshot=draft;}
+        if(result){self.identifier=result[@"id"];self.snapshot=draft;self.save.title=@"Save draft";}
         [self lock:NO];self.status.stringValue=result?@"Saved to Drafts":@"Draft not saved";
         if(result)[self.host sync];
         if(Flag(result[@"sent"])){[self.host message:@"Message sent"];[self close];}

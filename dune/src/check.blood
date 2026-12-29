@@ -33,5 +33,8 @@ fn check(mut w: ui.Scene<Msg>, mut sh: ui.Window, mut s: State) needs { ui.Windo
     feed(mut w,mut s,.Activate(root.child("sidebar").child("folders").index(1)))
     paint(mut w,mut sh,s)
     assert s.box == 1 && s.rows.len() < n
-    std.sys.Stdio.eprintln("PASS Blood window, account merge, selection, archive, undo, search and folder actions")
+    feed(mut w,mut s,.Activate(root.child("sidebar").child("folders").index(3)))
+    paint(mut w,mut sh,s)
+    assert s.box == 3 && s.messages.len() == 1 && s.messages[0].flags/32%2 == 1
+    std.sys.Stdio.eprintln("PASS Blood window, account merge, selection, archive, undo, search, folder actions and draft view")
 }

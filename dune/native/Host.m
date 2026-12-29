@@ -221,7 +221,8 @@ uint64_t letter_value(uint64_t field,uint64_t i){
             case 12:return [thread[@"labels"] containsObject:@"UNREAD"]+2*[thread[@"labels"] containsObject:@"STARRED"]+
                 4*[thread[@"labels"] containsObject:@"INBOX"]+8*[thread[@"labels"] containsObject:@"TRASH"];
             case 13:return Flag(message[@"html"])+2*(List(message[@"attachments"]).count>0)+4*(QuoteBoundary(Text(message[@"body_text"]))!=NSNotFound)+
-                8*[host.expanded isEqual:message[@"gmail_id"]]+16*!!UnsubscribeLink(message).length;
+                8*[host.expanded isEqual:message[@"gmail_id"]]+16*!!UnsubscribeLink(message).length+
+                32*[List(message[@"labels"]) containsObject:@"DRAFT"];
             case 14:return host.threads.count==host.limit;
             case 15:return host.demo;
             case 18:return host.keys.count;
