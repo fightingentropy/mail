@@ -1,0 +1,134 @@
+namespace letter
+
+fn toolbar(s: State, mut v: ui.View<Msg>) {
+    let flags = s.rows[s.selected].flags
+    v.row("tools",ui.Box { h:.Fixed(57.0),pad:ui.Insets.xy(18.0,0.0),gap:4.0,align:.Center }) { mut v =>
+        icon(s,mut v,"archive",if flags/4%2==1 { "archivebox" } else { "tray.and.arrow.down" },"Archive or move to Inbox",.Action(6,0))
+        icon(s,mut v,"trash",if flags/8%2==1 { "arrow.uturn.backward" } else { "trash" },"Move to Trash or restore",.Action(7,0))
+        icon(s,mut v,"unread",if flags%2==1 { "envelope.open" } else { "envelope.badge" },"Mark read or unread",.Action(8,0))
+        icon(s,mut v,"star",if flags/2%2==1 { "star.fill" } else { "star" },"Star or unstar",.Action(9,0))
+        icon(s,mut v,"label","tag","Labels",.Action(10,0))
+        if s.undo { icon(s,mut v,"undo","arrow.uturn.backward","Undo",.Action(11,0)) }
+        v.space()
+        icon(s,mut v,"previous","chevron.up","Previous thread",.Action(5,0))
+        icon(s,mut v,"next","chevron.down","Next thread",.Action(4,0))
+    }
+    v.rect("rule",ui.Box { h:.Fixed(1.0),style:bg(mut v,border(s)) })
+}
+fn letter_view(s: State, mut v: ui.View<Msg>, i: u64) {
+    let m = s.messages[i]
+    v.col_ix(i,ui.Box { gap:15.0,pad:ui.Insets.xy(0.0,14.0) }) { mut v =>
+        v.row("author",ui.Box { h:.Fixed(42.0),align:.Center,gap:11.0 }) { mut v =>
+            avatar(mut v,"avatar",m.avatar,if i%2==0 { 0x487e83u32 } else { 0x7362b2u32 })
+            v.col("name",ui.Box { gap:2.0 }) { mut v =>
+                line(mut v,"label",m.name,14.5,ink(s),true)
+                line(mut v,"address",m.address,12.5,muted(s))
+            }
+            v.text("time",m.date,font(mut v,12.0,muted(s)))
+            icon(s,mut v,"options","ellipsis","Message options",.Action(30,i))
+        }
+        v.text_box("body",m.body,.Fill,.Hug,font(mut v,15.5,ink(s)))
+        if m.flags/4%2==1 {
+            button(s,mut v,"more",if m.flags/8%2==1 { "Hide quoted text" } else { "Show quoted text" },.Action(22,i))
+        }
+        if m.flags%2==1 || m.flags/16%2==1 {
+            v.row("extras",ui.Box { align:.Center,gap:8.0 }) { mut v =>
+                if m.flags%2==1 { button(s,mut v,"html","Original message",.Action(20,i)) }
+                if m.flags/16%2==1 { button(s,mut v,"unsubscribe","Unsubscribe",.Action(25,i)) }
+            }
+        }
+        if m.flags/2%2==1 {
+            v.row("files",ui.Box { h:.Fixed(46.0),pad:ui.Insets.xy(12.0,0.0),gap:8.0,align:.Center,style:bg(mut v,soft(s),8.0) }) { mut v =>
+                symbol(mut v,"file","paperclip",accent(s))
+                line(mut v,"name",m.file,13.0,ink(s))
+                icon(s,mut v,"preview","eye","Quick Look",.Action(24,i))
+                icon(s,mut v,"save","arrow.down.circle","Download",.Action(23,i))
+            }
+            click(mut v,"Attachments",.Action(23,i))
+        }
+        v.rect("rule",ui.Box { h:.Fixed(1.0),style:bg(mut v,border(s)) })
+    }
+}
+fn reader(s: State, mut v: ui.View<Msg>) {
+    v.col("reader",ui.Box { h:.Fill,style:bg(mut v,sheet(s)) }) { mut v =>
+        if s.selected >= s.rows.len() {
+            v.col("empty",ui.Box { h:.Fill,gap:14.0,align:.Center,justify:.Center }) { mut v =>
+                v.system_symbol("mail","envelope.open",58.0,44.0,2u8,.Color { color:tint(accent(s)) })
+                v.text("title",if s.accounts==0 { "Welcome to Mail" } else if s.query!="" { "No matching conversations" } else { "No conversations" },font(mut v,22.0,ink(s),true))
+                if s.accounts==0 {
+                    v.text("help","Choose a mailbox to keep on this Mac.",font(mut v,14.0,muted(s)))
+                    button(s,mut v,"connect","Add Gmail account",.Action(26,0),true)
+                    button(s,mut v,"cloud","Add iCloud account",.Action(33,0))
+                } else if s.query!="" { button(s,mut v,"reset","Clear search",.Escape) }
+            }
+        } else {
+            toolbar(s,mut v)
+            let title = s.rows[s.selected].subject
+            let id = if s.messages.len() == 0 { "" } else { s.messages[0].id }
+            v.scroll("conversation$id",ui.Box { h:.Fill,gap:10.0,pad:ui.Insets.xy(if v.width()<1100.0 { 21.0 } else { 33.0 },26.0) }) { mut v =>
+                v.text_box("subject",title,.Fill,.Hug,font(mut v,23.0,ink(s),true))
+                for i in 0..s.messages.len() { letter_view(s,mut v,i) }
+                v.row("actions",ui.Box { h:.Fixed(38.0),gap:9.0,align:.Center }) { mut v =>
+                    button(s,mut v,"reply","Reply",.Action(13,0),true)
+                    button(s,mut v,"replyAll","Reply all",.Action(14,0))
+                    v.space()
+                    button(s,mut v,"copy","Copy text",.Action(31,0))
+                }
+            }
+        }
+    }
+}
+fn draw(s: State, mut v: ui.View<Msg>) {
+    v.key(.Escape,ui.Mods {},.Escape)
+    for packed in s.keys {
+        let ch = packed%65536
+        let mask = packed/65536
+        let mods = ui.Mods { cmd:mask%2==1,shift:mask/2%2==1,ctrl:mask/4%2==1,opt:mask/8%2==1 }
+        if !s.search || ((mods.cmd || mods.ctrl) && ch!=122) {
+            let key: ui.KeyIn = match ch {
+                1 => .Enter
+                2 => .Backspace
+                3 => .Delete
+                4 => .Space
+                5 => .Tab
+                6 => .Up
+                7 => .Down
+                8 => .Left
+                9 => .Right
+                _ => .Char { ch:ch.to_u32() }
+            }
+            v.key(key,mods,.Action(41,packed))
+        }
+    }
+    v.row("root",ui.Box { h:.Fill,gap:1.0,style:bg(mut v,border(s)) }) { mut v =>
+        sidebar(s,mut v)
+        inbox(s,mut v)
+        reader(s,mut v)
+    }
+}
+pub fn main() -> u8 {
+    provide { Post, ui.WindowHost, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let start = Post.start()
+        if start < 2 { return start.to_u8() }
+        let screenshot = text(5)
+        let testing = start == 3
+        let mode: ui.SurfaceMode = if testing || screenshot != "" { .Headless { scale:.Scale1x } } else { .Standard { min_w_pt:914.0,min_h_pt:550.0 } }
+        let sh = ui.Window.open(1260.0,800.0,"Mail",if Post.value(7,0) == 1 { .Dark } else { .Light },mode)
+        if !sh.is_open() { return 2u8 }
+        defer sh.close()
+        let s = State { host:sh.host_handle(), photo:ui.ImageId.none() }
+        reload(mut s)
+        let w = ui.Scene.open<Msg>(2048,1260.0,800.0)
+        if testing || screenshot != "" {
+            w.prefer(.Instant)
+            paint(mut w,mut sh,s)
+            if screenshot != "" && !sh.screenshot(screenshot) { return 4u8 }
+            if testing { check(mut w,mut sh,mut s) }
+        } else {
+            ui.dispatch_with(mut w,mut s,.Tick,draw,|mut a,move m,move c| on(mut a,move m,move c))
+            sh.run_with(mut w,mut s,64,draw,|mut a,move m,move c| on(mut a,move m,move c))
+        }
+        Post.action(99,0,0,"")
+        0u8
+    }
+}

@@ -1,0 +1,37 @@
+namespace letter
+fn paint(mut w: ui.Scene<Msg>, mut sh: ui.Window, s: State) needs { ui.WindowHost } {
+    w.invalidate()
+    let kind = w.step_host_with(s,mut sh,draw)
+    let _ = sh.present_offscreen(mut w,kind,false)
+    assert sh.core.fb.quads.len() > 0 && sh.core.fb.runs.len() > 0
+}
+fn feed(mut w: ui.Scene<Msg>, mut s: State, e: ui.Input) needs { ui.WindowHost, Post } {
+    w.input_with(mut s,e,draw,|mut a,move m,move c| on(mut a,move m,move c))
+}
+fn check(mut w: ui.Scene<Msg>, mut sh: ui.Window, mut s: State) needs { ui.WindowHost, Post,std.sys.Stdio } {
+    let root = ui.key("root")
+    assert s.accounts == 2 && s.messages.len() == 2
+    let n = s.rows.len()
+    feed(mut w,mut s,.Key { key:.Down })
+    paint(mut w,mut sh,s)
+    assert s.selected == 1
+    let tools = root.child("reader").child("tools")
+    feed(mut w,mut s,.Activate(tools.child("archive")))
+    paint(mut w,mut sh,s)
+    assert s.rows.len()+1 == n && s.undo
+    feed(mut w,mut s,.Activate(tools.child("undo")))
+    paint(mut w,mut sh,s)
+    assert s.rows.len() == n
+    feed(mut w,mut s,.Activate(root.child("inbox").child("search").child("find")))
+    paint(mut w,mut sh,s)
+    feed(mut w,mut s,.Commit { text:"QX7" })
+    paint(mut w,mut sh,s)
+    assert s.query == "QX7" && s.rows.len()==1 && s.messages.len()==1
+    feed(mut w,mut s,.Key { key:.Escape })
+    paint(mut w,mut sh,s)
+    assert s.query == ""
+    feed(mut w,mut s,.Activate(root.child("sidebar").child("folders").index(1)))
+    paint(mut w,mut sh,s)
+    assert s.box == 1 && s.rows.len() < n
+    std.sys.Stdio.eprintln("PASS Blood window, account merge, selection, archive, undo, search and folder actions")
+}

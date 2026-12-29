@@ -1,0 +1,17 @@
+Package {
+    name: "letter"
+    src: "src"
+    entry: "letter.main"
+    caps: [.Env, .Stdio, .Fs]
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }]
+    ffi: Ffi {
+        symbols: ["letter_*"]
+        macos: Link {
+            c_sources: ["native/Store.m", "native/CLI.m", "native/MIME.m", "native/Gmail.m", "native/ICloud.m", "native/Host.m", "native/Windows.m"]
+            include_dirs: ["native"]
+            c_flags: ["-std=c23", "-fobjc-arc"]
+            frameworks: ["Foundation", "AppKit", "Security", "WebKit", "QuartzCore", "CoreGraphics", "ImageIO", "UniformTypeIdentifiers", "Quartz"]
+            libs: ["sqlite3", "z", "curl"]
+        }
+    }
+}

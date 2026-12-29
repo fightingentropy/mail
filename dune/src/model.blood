@@ -1,0 +1,142 @@
+namespace letter
+
+extern service Post {
+    fn start() -> u64 = "letter_start"
+    fn action(op: u64, item: u64, revision: u64, data: [u8]) = "letter_action"
+    fn value(field: u64, index: u64) -> u64 = "letter_value"
+    fn text(field: u64, index: u64, mut out: [u8]) -> u64 = "letter_text"
+    fn pixels(token: u64, mut out: [u8]) -> u64 = "letter_pixels"
+}
+
+struct Box { title: str, icon: str, count: u64 }
+struct Row { sender: str, subject: str, snippet: str, date: str, flags: u64, count: u64 }
+struct Letter { name: str, address: str, date: str, body: str, to: str, avatar: str, file: str, id: str, flags: u64 }
+struct State {
+    host: u64, revision: u64 = 0, selected: u64 = 0, box: u64 = 0, accounts: u64 = 0
+    keys: Vec<u64> = [], boxes: Vec<Box> = [], rows: Vec<Row> = [], messages: Vec<Letter> = []
+    query: str = "", notice: str = "", heading: str = "", account: str = "", initials: str = ""
+    photo: ui.ImageId, dark: bool = false, busy: bool = false, undo: bool = false, more: bool = false
+    search: bool = false, offset: f32 = 0.0, height: f32 = 540.0, demo: bool = false
+}
+enum Msg { Tick, Action(u64,u64), Find(str), Search, Escape, Scroll(f32,f32), Drag(f32,f32) }
+
+fn text(field: u64, i: u64 = 0) -> str needs { Post } {
+    provide { std.mem.Arena } {
+        let cap = if field == 20 { 65536u64 } else { 2048u64 }
+        let buf: [u8] = std.slice.new<u8>(cap,0u8)
+        let n = Post.text(field,i,mut buf)
+        std.text.from_utf8_lossy(buf[0..n])
+    }
+}
+
+fn profile(host: u64) -> ui.ImageId needs { Post,ui.WindowHost } {
+    provide { std.mem.Arena } {
+        let pixels: [u8] = std.slice.new<u8>(16384,0u8)
+        if Post.pixels(0,mut pixels) == 16384 {
+            let raw = ui.WindowHost.image(host,0,pixels,64,64)
+            return ui.ImageId { raw:raw.to_u32() }
+        }
+    }
+    ui.ImageId.none()
+}
+
+fn reload(mut s: State) needs { Post,ui.WindowHost } {
+    let revision = Post.value(0,0)
+    if s.revision == revision { return }
+    s.revision = revision
+    let old = s.selected
+    s.selected = Post.value(4,0)
+    s.box = Post.value(5,0)
+    s.busy = Post.value(6,0) == 1
+    s.dark = Post.value(7,0) == 1
+    s.accounts = Post.value(8,0)
+    s.undo = Post.value(9,0) > 0
+    s.more = Post.value(14,0) == 1
+    s.demo = Post.value(15,0) == 1
+    s.notice = text(0)
+    let query = text(1)
+    let heading = text(2)
+    let account = text(3)
+    if s.heading != heading || s.query != query || s.account != account { s.offset = 0.0 }
+    if s.account != account {
+        if !s.photo.is_none() { let _ = ui.WindowHost.release_image(s.host,s.photo.raw.to_u64()) }
+        s.photo = profile(s.host)
+    }
+    s.query = query
+    s.heading = heading
+    s.account = account
+    s.initials = text(4)
+    s.keys = []
+    for i in 0..Post.value(18,0) { s.keys.push(Post.value(19,i)) }
+    s.boxes = []
+    for i in 0..Post.value(1,0) {
+        s.boxes.push(Box { title:text(10,i), icon:text(11,i), count:Post.value(10,i) })
+    }
+    s.rows = []
+    for i in 0..Post.value(2,0) {
+        s.rows.push(Row { sender:text(12,i),subject:text(13,i),snippet:text(14,i),date:text(15,i),
+            flags:Post.value(12,i),count:Post.value(11,i) })
+    }
+    s.messages = []
+    for i in 0..Post.value(3,0) {
+        s.messages.push(Letter { name:text(17,i),address:text(18,i),date:text(19,i),body:text(20,i),to:text(21,i),
+            avatar:text(22,i),file:text(23,i),id:text(24,i),flags:Post.value(13,i) })
+    }
+    if old != s.selected {
+        let top = s.selected.to_f32()*92.0
+        if top < s.offset { s.offset = top }
+        if top+92.0 > s.offset+s.height { s.offset = std.num.max(0.0,top+92.0-s.height) }
+    }
+}
+
+fn bound(value: f32, bottom: f32) -> f32 { std.num.max(0.0,std.num.min(value,bottom)) }
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { Post,ui.WindowHost } {
+    match msg {
+        .Tick => {
+            Post.action(0,0,0,"")
+            if Post.value(17,0) == 1 {
+                s.search = true
+                cmds.focus(ui.key("root").child("inbox").child("search").child("field"))
+            }
+            cmds.after(std.time.millis(if s.busy { 90i64 } else { 240i64 }),.Tick)
+        }
+        .Action(op,index) => {
+            if op == 1 || op == 2 || op == 16 {
+                s.search = false
+                cmds.focus(ui.Id.none())
+            }
+            if op == 34 || op == 35 || op == 16 { s.account = "" }
+            Post.action(op,index,s.revision,"")
+            if Post.value(17,0) == 1 {
+                s.search = true
+                cmds.focus(ui.key("root").child("inbox").child("search").child("field"))
+            }
+        }
+        .Find(query) => {
+            s.search = true
+            Post.action(3,1,0,query)
+        }
+        .Search => {
+            s.search = true
+            Post.action(40,1,0,"")
+            cmds.focus(ui.key("root").child("inbox").child("search").child("field"))
+        }
+        .Escape => {
+            s.search = false
+            cmds.focus(ui.Id.none())
+            Post.action(3,0,0,"")
+        }
+        .Scroll(delta,h) => {
+            s.height = h
+            s.offset = bound(s.offset+delta,s.rows.len().to_f32()*92.0-h)
+            if s.more && s.offset+h+20.0 >= s.rows.len().to_f32()*92.0 { Post.action(28,0,s.revision,"") }
+        }
+        .Drag(ratio,h) => {
+            s.height = h
+            s.offset = bound(ratio*s.rows.len().to_f32()*92.0-h*0.5,s.rows.len().to_f32()*92.0-h)
+        }
+    }
+    reload(mut s)
+    move cmds
+}

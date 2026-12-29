@@ -1,0 +1,161 @@
+namespace letter
+
+fn tint(hex: u32) -> ui.Color { ui.Color.from_rgb(hex,1.0) }
+fn ink(s: State) -> u32 { if s.dark { 0xf3f4f6 } else { 0x182330 } }
+fn muted(s: State) -> u32 { if s.dark { 0xadb6c5 } else { 0x647383 } }
+fn accent(s: State) -> u32 { if s.dark { 0x76afff } else { 0x1263cf } }
+fn sheet(s: State) -> u32 { if s.dark { 0x1f2228 } else { 0xffffff } }
+fn soft(s: State) -> u32 { if s.dark { 0x292e36 } else { 0xf2f5f9 } }
+fn border(s: State) -> u32 { if s.dark { 0x373c44 } else { 0xe1e6ec } }
+fn bg(mut v: ui.View<Msg>, hex: u32, radius: f32 = 0.0) -> ui.StyleId {
+    v.style(ui.Style { bg:.Some(tint(hex)),radius,clip_children:true })
+}
+fn font(mut v: ui.View<Msg>, size: f32, color: u32, bold: bool = false) -> ui.StyleId {
+    v.style(ui.Style { color:.Some(tint(color)),font:ui.Font.sized(size,if bold { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }) })
+}
+fn line(mut v: ui.View<Msg>, key: str, label: str, size: f32, color: u32, bold: bool = false) {
+    v.text_box(key,label,.Fill,.Fixed(size+5.0),font(mut v,size,color,bold))
+}
+fn click(mut v: ui.View<Msg>, label: str, move msg: Msg) {
+    v.on_click(move msg)
+    v.describe_click_label(label)
+}
+fn symbol(mut v: ui.View<Msg>, key: str, sf: str, color: u32) {
+    v.system_symbol(key,sf,21.0,15.0,2u8,.Color { color:tint(color) })
+}
+fn icon(s: State, mut v: ui.View<Msg>, key: str, sf: str, label: str, move msg: Msg) {
+    let style = v.style(ui.Style { hover_bg:.Some(tint(border(s))),radius:7.0 })
+    v.system_symbol_styled(key,sf,32.0,16.0,2u8,.Color { color:tint(ink(s)) },style)
+    click(mut v,label,move msg)
+}
+fn button(s: State, mut v: ui.View<Msg>, key: str, label: str, move msg: Msg, strong: bool = false) {
+    let style = v.style(ui.Style { bg:.Some(tint(if strong { 0x1768d6u32 } else { soft(s) })),
+        hover_bg:.Some(tint(if strong { 0x0957bbu32 } else { border(s) })),radius:7.0 })
+    v.row(key,ui.Box { w:.Hug,h:.Fixed(32.0),style,pad:ui.Insets.xy(13.0,0.0),align:.Center }) { mut v =>
+        v.text("title",label,font(mut v,13.0,if strong { 0xffffffu32 } else { ink(s) },true))
+    }
+    click(mut v,label,move msg)
+}
+fn avatar(mut v: ui.View<Msg>, key: str, letters: str, color: u32) {
+    v.row(key,ui.Box { w:.Fixed(34.0),h:.Fixed(34.0),align:.Center,justify:.Center,style:bg(mut v,color,17.0) }) { mut v =>
+        v.text("letters",letters,font(mut v,13.0,0xffffff,true))
+    }
+}
+fn sidebar(s: State, mut v: ui.View<Msg>) {
+    let width: f32 = if v.width() < 1100.0 { 184.0 } else { 218.0 }
+    v.col("sidebar",ui.Box { w:.Fixed(width),h:.Fill,pad:ui.Insets.xy(13.0,17.0),gap:16.0,style:bg(mut v,soft(s)) }) { mut v =>
+        v.row("account",ui.Box { h:.Fixed(40.0),gap:9.0,align:.Center,pad:ui.Insets.xy(3.0,0.0) }) { mut v =>
+            if s.photo.is_none() { avatar(mut v,"initials",s.initials,0x3863ae) }
+            else { v.image("photo",ui.Size { w:34.0,h:34.0 },s.photo) }
+            line(mut v,"name",s.account,13.5,ink(s),true)
+            symbol(mut v,"switch","chevron.up.chevron.down",muted(s))
+        }
+        click(mut v,"Accounts",.Action(16,0))
+        v.row("compose",ui.Box { h:.Fixed(38.0),gap:8.0,align:.Center,justify:.Center,style:bg(mut v,0x1768d6,9.0) }) { mut v =>
+            symbol(mut v,"create","square.and.pencil",0xffffff)
+            v.text("text","Compose",font(mut v,14.0,0xffffff,true))
+        }
+        click(mut v,"Compose",.Action(12,0))
+        v.scroll("folders",ui.Box { h:.Fill,gap:3.0 }) { mut v =>
+            for i in 0..s.boxes.len() {
+                if i == 0 || i == 7 {
+                    v.row("section$i",ui.Box { h:.Fixed(32.0),align:.Center,pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
+                        line(mut v,"title",if i == 0 { "Mailboxes" } else { "Labels" },12.0,muted(s),true)
+                    }
+                }
+                let folder = s.boxes[i]
+                let selected = i == s.box && s.query == ""
+                let style = v.style(ui.Style { radius:8.0,hover_bg:.Some(tint(border(s))),
+                    bg:.Some(tint(if selected { if s.dark { 0x30486eu32 } else { 0xdbe9fcu32 } } else { soft(s) })) })
+                v.row_ix(i,ui.Box { h:.Fixed(35.0),gap:9.0,pad:ui.Insets.xy(10.0,0.0),align:.Center,style }) { mut v =>
+                    symbol(mut v,"symbol",folder.icon,if selected { accent(s) } else { muted(s) })
+                    line(mut v,"name",folder.title,13.5,if selected { accent(s) } else { ink(s) },selected)
+                    let n = folder.count
+                    if n > 0 { v.text("count","$n",font(mut v,12.0,muted(s),true)) }
+                }
+                click(mut v,folder.title,.Action(1,i))
+            }
+        }
+        v.row("bottom",ui.Box { h:.Fixed(34.0),align:.Center }) { mut v =>
+            icon(s,mut v,"prefs","gearshape","Settings",.Action(17,0))
+            icon(s,mut v,"keys","keyboard","Shortcuts",.Action(19,0))
+            v.space()
+            icon(s,mut v,"theme",if s.dark { "sun.max" } else { "moon" },"Appearance",.Action(36,0))
+            icon(s,mut v,"sync","arrow.triangle.2.circlepath","Sync now",.Action(15,0))
+        }
+    }
+}
+fn summary(s: State, mut v: ui.View<Msg>, i: u64) {
+    let row = s.rows[i]
+    let active = i == s.selected
+    let unread = row.flags%2 == 1
+    let style = v.style(ui.Style { radius:9.0,clip_children:true,
+        hover_bg:.Some(tint(if active { 0x1768d6u32 } else { soft(s) })),
+        bg:.Some(tint(if active { 0x1768d6u32 } else { sheet(s) })) })
+    let strong = if active { 0xffffffu32 } else { ink(s) }
+    let quiet = if active { 0xcfe2ffu32 } else { muted(s) }
+    v.col_ix(i,ui.Box { h:.Fixed(92.0),pad:ui.Insets.xy(0.0,2.0) }) { mut v =>
+        v.row("row",ui.Box { h:.Fill,gap:7.0,pad:ui.Insets.xy(9.0,10.0),style }) { mut v =>
+            v.col("dot",ui.Box { w:.Fixed(8.0),pad:ui.Insets { top:6.0 } }) { mut v =>
+                if unread { v.rect("unread",ui.Box { w:.Fixed(8.0),h:.Fixed(8.0),style:bg(mut v,if active { 0xffffffu32 } else { accent(s) },4.0) }) }
+            }
+            v.col("info",ui.Box { h:.Fill,gap:4.0 }) { mut v =>
+                v.row("header",ui.Box { h:.Fixed(21.0),align:.Center,gap:5.0 }) { mut v =>
+                    line(mut v,"sender",row.sender,14.5,strong,true)
+                    if row.flags/2%2 == 1 { symbol(mut v,"star","star.fill",if active { 0xffdf8au32 } else { 0xe39a15u32 }) }
+                    v.text("date",row.date,font(mut v,11.5,quiet))
+                }
+                line(mut v,"subject",row.subject,13.5,strong,unread)
+                line(mut v,"snippet",row.snippet,12.5,quiet)
+            }
+        }
+    }
+    click(mut v,row.subject,.Action(2,i))
+    v.on_input { move e => match move e.kind {
+        .Down {button:.Right,..} => .Send(.Action(27,i))
+        _ => .Pass
+    } }
+}
+fn inbox(s: State, mut v: ui.View<Msg>) {
+    let width: f32 = if v.width()<1100.0 { 292.0 } else { 345.0 }
+    v.col("inbox",ui.Box { w:.Fixed(width),h:.Fill,pad:ui.Insets { top:14.0,left:9.0,right:9.0,bottom:10.0 },gap:10.0,style:bg(mut v,sheet(s)) }) { mut v =>
+        v.row("search",ui.Box { h:.Fixed(35.0),pad:ui.Insets.xy(10.0,0.0),gap:6.0,align:.Center,style:bg(mut v,soft(s),8.0) }) { mut v =>
+            symbol(mut v,"find","magnifyingglass",muted(s))
+            click(mut v,"Search",.Search)
+            v.field("field","Search mail",s.query,ui.FieldSpec { w:.Fill,h:.Fixed(32.0),
+                style:v.style(ui.Style { bg:.Some(tint(soft(s))),color:.Some(tint(ink(s))),font:ui.Font.sized(14.0,ui.FACE_REGULAR) }) },|move q| .Find(move q))
+            if s.query == "" { v.text("keys","⌘K",font(mut v,12.0,muted(s))) }
+            else { icon(s,mut v,"clear","xmark.circle.fill","Clear",.Escape) }
+        }
+        let count = s.rows.len()
+        v.row("heading",ui.Box { h:.Fixed(35.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),gap:6.0 }) { mut v =>
+            line(mut v,"name",s.heading,22.0,ink(s),true)
+            v.text("total","$count",font(mut v,13.0,muted(s)))
+            icon(s,mut v,"commands","command","Commands",.Action(18,0))
+        }
+        let h = v.height()-136.0
+        let total = count.to_f32()*92.0
+        let y = bound(s.offset,total-h)
+        let first = (y/92.0).to_u64()
+        let end = std.num.min(count,first+(h/92.0).to_u64()+2)
+        let clip = v.style(ui.Style { clip_children:true })
+        v.row("clip",ui.Box { h:.Fill,style:clip }) { mut v =>
+            v.list("threads",ui.Box { h:.Fill,style:clip },ui.ListAt { first,end,anchor:first,top:first.to_f32()*92.0-y,sticky:.None,count }) { mut v =>
+                for i in first..end { summary(s,mut v,i) }
+            }
+            v.on_input { move e => match move e.kind {
+                .Wheel {dy,..} => .Send(.Scroll(dy,e.rect.h))
+                _ => .Pass
+            } }
+            if total > h {
+                let thumb = std.num.max(29.0,h*h/total)
+                v.col("track",ui.Box { w:.Fixed(6.0),h:.Fill }) { mut v =>
+                    v.spacer("gap",.Fixed(1.0),.Fixed((h-thumb)*y/(total-h)))
+                    v.rect("thumb",ui.Box { w:.Fixed(4.0),h:.Fixed(thumb),style:bg(mut v,border(s),2.0) })
+                }
+                v.on_drag { ev => if ev.kind is .Cancel { return .None }; .Some(.Drag(ev.ratio_y(),ev.rect.h)) }
+            }
+        }
+        line(mut v,"state",if s.notice != "" { s.notice } else if s.demo { "Sample inbox  ·  Offline" } else if s.busy { "Checking for mail…" } else { "Stored on this Mac" },12.0,muted(s))
+    }
+}
