@@ -6,7 +6,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 project=$(cd "$(dirname "$0")/.." && pwd -P)
 identity="${MAIL_CODESIGN_IDENTITY:-Developer ID Application: Erlin Hoxha (T29NU9NCA2)}"
 [[ $identity != "-" || ${MAIL_DUNE_FIXTURE:-} == 1 ]] || fail "Use a stable code signing identity for Keychain access."
-sdk=${DUNE_ROOT:-$HOME/.local/share/blood-dune}
+sdk=${DUNE_ROOT:-$HOME/.local/share/blood}
 name='Mail'
 bundle_id=org.erlin.mail
 dist="$project/dist"

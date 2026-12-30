@@ -6,7 +6,7 @@ The main window, state updates, search, virtualized inbox and conversation view 
 
 ## Try the sample inbox
 
-On an Apple Silicon Mac with Xcode command line tools, run these commands from the directory containing this file. Set `DUNE_ROOT` if the SDK is installed outside `~/.local/share/blood-dune`. The build expects the SDK's source tree at `$DUNE_ROOT/src`. Set `DUNE_SOURCE` to override that path.
+On an Apple Silicon Mac with Xcode command line tools, run these commands from the directory containing this file. The build runs `blood` on `PATH`, preferring `~/.local/bin`. Set `DUNE_ROOT` if the SDK is installed outside `~/.local/share/blood`. The build expects the SDK's source tree at `$DUNE_ROOT/src`. Set `DUNE_SOURCE` to override that path.
 
 ~~~sh
 ./scripts/build.sh check
@@ -43,7 +43,7 @@ To package a distributable Mac bundle, use a stable signing identity trusted for
 ./tests/run.sh "$PWD/dist/Mail.app/Contents/MacOS/mail"
 ~~~
 
-The executable is `Contents/MacOS/mail` inside the app. Builds share the read-only SDK and use an isolated writable cache per checkout and SDK revision. Set `MAIL_DUNE_CACHE` to an absolute directory outside the source checkout to relocate the cache.
+The executable is `Contents/MacOS/mail` inside the app. Builds share the SDK's `std-store` and `${XDG_CACHE_HOME:-$HOME/.cache}/blood/objs` with other Blood projects. Each checkout stages sources and build receipts under `~/Library/Caches/org.erlin.mail.dune`. Set `MAIL_DUNE_CACHE` to an absolute directory outside the source checkout to relocate staging. Changing either the launcher or compiler invalidates executable reuse.
 
 ## Accounts and storage
 
@@ -80,4 +80,4 @@ This port has been tested with synthetic mail. Real OAuth, Keychain migration pr
 
 ## Continuous integration
 
-The Apple silicon job always runs native, provider and migration checks. To run the packaged Dune UI and CLI on hosted runners, set repository variables DUNE_SDK_URL and DUNE_SDK_SHA256 to an HTTPS archive and its digest. The tar.gz must contain the SDK and matching source tree at its root. The release workflow requires these variables and verifies the tag against the bundle version. Local builds use the installed SDK. No repository secret is needed for an offline fixture run.
+The Apple silicon job always runs native, provider and migration checks. To run the packaged Dune UI and CLI on hosted runners, set repository variables `DUNE_SDK_URL` and `DUNE_SDK_SHA256` to an HTTPS archive and its digest. The tar.gz must contain the SDK including `blood`, `std-store`, licenses and a matching `src` tree at its root. The setup script puts the pinned toolchain on `PATH` and uses its `blood-m4` launcher when available. The release workflow requires these variables and verifies the tag against the bundle version. Local builds use the installed SDK. No repository secret is needed for an offline fixture run.
