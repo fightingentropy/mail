@@ -22,14 +22,14 @@ jobs:
       - uses: actions/checkout@v7
       - name: Native provider and migration tests
         run: bash dune/tests/run.sh --native-only
-      - name: Install the pinned Dune SDK when configured
-        if: vars.DUNE_SDK_URL != ''
+      - name: Install the pinned Blood SDK when configured
+        if: (vars.BLOOD_SDK_URL != '' || vars.DUNE_SDK_URL != '')
         env:
-          DUNE_SDK_URL: ${{ vars.DUNE_SDK_URL }}
-          DUNE_SDK_SHA256: ${{ vars.DUNE_SDK_SHA256 }}
+          BLOOD_SDK_URL: ${{ vars.BLOOD_SDK_URL || vars.DUNE_SDK_URL }}
+          BLOOD_SDK_SHA256: ${{ vars.BLOOD_SDK_SHA256 || vars.DUNE_SDK_SHA256 }}
         run: bash scripts/ci-sdk.sh
       - name: Packaged window and CLI
-        if: vars.DUNE_SDK_URL != ''
+        if: (vars.BLOOD_SDK_URL != '' || vars.DUNE_SDK_URL != '')
         env:
           MAIL_CODESIGN_IDENTITY: "-"
           MAIL_DUNE_FIXTURE: "1"

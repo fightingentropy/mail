@@ -1,4 +1,4 @@
-// The last column is the original portable shortcut syntax. Dune consumes
+// The last column is the original portable shortcut syntax. Blood consumes
 // main-window keystrokes itself, AppKit dispatches those for child windows.
 static NSArray *Actions(void){
     static NSArray *actions;static dispatch_once_t once;dispatch_once(&once,^{

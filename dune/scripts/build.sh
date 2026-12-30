@@ -1,5 +1,5 @@
 #!/bin/bash
-# Offline Blood Dune build for Apple Silicon. See package.sh for the movable app.
+# Offline Blood build for Apple Silicon. See package.sh for the movable app.
 set -euo pipefail
 umask 077
 fail() { printf '%s\n' "$*" >&2; exit 1; }
@@ -19,9 +19,9 @@ project=$(cd "$(dirname "$0")/.." && pwd -P)
 if [[ ${GITHUB_ACTIONS:-} != true ]]; then export PATH="$HOME/.local/bin:$PATH"; fi
 launcher=$(type -P blood) || fail "Install the blood launcher on PATH."
 [[ $launcher == /* ]] || launcher="$PWD/$launcher"
-sdk=$(cd "${DUNE_ROOT:-$HOME/.local/share/blood}" && pwd -P) || fail "Set DUNE_ROOT to the Dune SDK."
-source_tree=$(cd "${DUNE_SOURCE:-$sdk/src}" && pwd -P) || fail "Set DUNE_SOURCE to Blood's src directory."
-export DUNE_ROOT="$sdk" BLOOD_STD_STORE="$sdk/std-store"
+sdk=$(cd "${BLOOD_ROOT:-${DUNE_ROOT:-$HOME/.local/share/blood}}" && pwd -P) || fail "Set BLOOD_ROOT to the Blood SDK."
+source_tree=$(cd "${BLOOD_SOURCE:-${DUNE_SOURCE:-$sdk/src}}" && pwd -P) || fail "Set BLOOD_SOURCE to Blood's src directory."
+export BLOOD_ROOT="$sdk" DUNE_ROOT="$sdk" BLOOD_STD_STORE="$sdk/std-store"
 export BLOOD_OBJ_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/blood/objs"
 [[ -x $sdk/blood && -d $sdk/std-store ]] || fail "Incomplete SDK in $sdk"
 [[ -f $source_tree/std/package.blood && -f $source_tree/pkg/ui/package.blood ]] || fail "Missing std or pkg/ui in $source_tree"
@@ -116,7 +116,7 @@ artifact_key() {
 }
 inputs=$(build_key)
 reuse=0
-if [[ ${DUNE_FORCE:-0} != 1 && -x $output && -f $receipt && ! -L $receipt ]] &&
+if [[ ${BLOOD_FORCE:-${DUNE_FORCE:-0}} != 1 && -x $output && -f $receipt && ! -L $receipt ]] &&
    digest=$(artifact_key) && [[ $(<"$receipt") == "$inputs"$'\n'"$digest" ]]; then
     reuse=1
 fi

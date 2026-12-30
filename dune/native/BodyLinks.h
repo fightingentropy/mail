@@ -33,7 +33,7 @@ NSArray *MessageLinks(Record message){
     NSMutableSet *seen=[NSMutableSet new];
     for(id item in List(Parsed(Bytes(Text(message[@"body_links"]))))){
         if(result.count>=128)break;
-        // Early Dune builds used named fields. Accept those rows in place too.
+        // Early Blood builds used named fields. Accept those rows in place too.
         NSArray *triple=List(item);Record fields=Map(item);
         id first=triple.count==3?triple[0]:fields[@"start"];
         id last=triple.count==3?triple[1]:fields[@"end"];

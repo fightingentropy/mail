@@ -1,12 +1,12 @@
 #!/bin/bash
-# Bundle a built Dune executable without changing the executable or its cache.
+# Bundle a built Blood executable without changing the executable or its cache.
 set -euo pipefail
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 [[ $# == 1 && -f $1 && -x $1 ]] || fail "Usage: $0 /path/to/built-executable"
 project=$(cd "$(dirname "$0")/.." && pwd -P)
 identity="${MAIL_CODESIGN_IDENTITY:-Developer ID Application: Erlin Hoxha (T29NU9NCA2)}"
 [[ $identity != "-" || ${MAIL_DUNE_FIXTURE:-} == 1 ]] || fail "Use a stable code signing identity for Keychain access."
-sdk=${DUNE_ROOT:-$HOME/.local/share/blood}
+sdk=${BLOOD_ROOT:-${DUNE_ROOT:-$HOME/.local/share/blood}}
 name='Mail'
 bundle_id=org.erlin.mail
 dist="$project/dist"
@@ -59,7 +59,7 @@ check_dependencies() {
 check_dependencies "$exe"
 old_path=$(rpaths "$exe")
 if dependencies "$exe" | grep -Fxq "@rpath/$runtime"; then
-    [[ $old_path == /* && -f $old_path/$runtime ]] || fail "Missing Dune runtime. Rebuild before packaging."
+    [[ $old_path == /* && -f $old_path/$runtime ]] || fail "Missing Blood runtime. Rebuild before packaging."
     mkdir "$contents/Frameworks"
     lib="$contents/Frameworks/$runtime"
     cp -X "$old_path/$runtime" "$lib"

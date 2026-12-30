@@ -2,11 +2,11 @@
 
 Mail stores Gmail and iCloud conversations in a local SQLite database. You can read, search, star, label, archive and trash downloaded messages offline. The app queues filing changes until the next successful sync.
 
-The main window, state updates, search, virtualized inbox and conversation view use Blood and Dune. Objective-C connects the app to AppKit, WebKit, Quick Look, Keychain, SQLite with FTS5, libcurl and zlib. The Mac client uses the system libraries and the shared Dune SDK.
+The main window, state updates, search, virtualized inbox and conversation view use Blood. Objective-C connects the app to AppKit, WebKit, Quick Look, Keychain, SQLite with FTS5, libcurl and zlib. The Mac client uses the system libraries and the shared Blood SDK.
 
 ## Try the sample inbox
 
-On an Apple Silicon Mac with Xcode command line tools, run these commands from the directory containing this file. The build runs `blood` on `PATH`, preferring `~/.local/bin`. Set `DUNE_ROOT` if the SDK is installed outside `~/.local/share/blood`. The build expects the SDK's source tree at `$DUNE_ROOT/src`. Set `DUNE_SOURCE` to override that path.
+On an Apple Silicon Mac with Xcode command line tools, run these commands from the directory containing this file. The build runs `blood` on `PATH`, preferring `~/.local/bin`. Set `BLOOD_ROOT` if the SDK is installed outside `~/.local/share/blood`. The build expects the SDK's source tree at `$BLOOD_ROOT/src`. Set `BLOOD_SOURCE` to override that path.
 
 ~~~sh
 ./scripts/build.sh check
@@ -47,9 +47,9 @@ The executable is `Contents/MacOS/mail` inside the app. Builds share the SDK's `
 
 ## Accounts and storage
 
-The signed app uses bundle identifier `org.erlin.mail` and the existing profile directory `~/Library/Application Support/org.erlin.mail/`. The database remains `mail.sqlite3` at schema version 8. Old settings, shortcuts and profile photos are read in place. Dune-specific preferences are saved separately in `dune-settings.json`. Gmail refresh tokens and iCloud app-specific passwords stay in Keychain under the existing service and account identity.
+The signed app uses bundle identifier `org.erlin.mail` and the existing profile directory `~/Library/Application Support/org.erlin.mail/`. The database remains `mail.sqlite3` at schema version 8. Old settings, shortcuts and profile photos are read in place. Desktop preferences are saved separately in `dune-settings.json`. Gmail refresh tokens and iCloud app-specific passwords stay in Keychain under the existing service and account identity.
 
-Mail reads both the original `[start, end, url]` links and the named fields used by early Dune builds. New links use the original format, with start and end measured in UTF-8 bytes. An unfinished database upgrade rebuilds links from stored HTML in batches, without contacting the provider.
+Mail reads both the original `[start, end, url]` links and the named fields used by early Blood builds. New links use the original format, with start and end measured in UTF-8 bytes. An unfinished database upgrade rebuilds links from stored HTML in batches, without contacting the provider.
 
 iCloud conversations use the delivery time from IMAP (`INTERNALDATE`). The next sync corrects previously imported dates for messages in the sync window, without downloading their bodies again. If the server omits the date or returns an invalid one, Mail keeps the saved time. New messages fall back to the sender’s Date header when available.
 
@@ -80,4 +80,4 @@ This port has been tested with synthetic mail. Real OAuth, Keychain migration pr
 
 ## Continuous integration
 
-The Apple silicon job always runs native, provider and migration checks. To run the packaged Dune UI and CLI on hosted runners, set repository variables `DUNE_SDK_URL` and `DUNE_SDK_SHA256` to an HTTPS archive and its digest. The tar.gz must contain the SDK including `blood`, `std-store`, licenses and a matching `src` tree at its root. The setup script puts the pinned toolchain on `PATH` and uses its `blood-m4` launcher when available. The release workflow requires these variables and verifies the tag against the bundle version. Local builds use the installed SDK. No repository secret is needed for an offline fixture run.
+The Apple silicon job always runs native, provider and migration checks. To run the packaged Blood UI and CLI on hosted runners, set repository variables `BLOOD_SDK_URL` and `BLOOD_SDK_SHA256` to an HTTPS archive and its digest. The tar.gz must contain the SDK including `blood`, `std-store`, licenses and a matching `src` tree at its root. The setup script puts the pinned toolchain on `PATH` and uses its `blood-m4` launcher when available. The release workflow requires these variables and verifies the tag against the bundle version. Local builds use the installed SDK. No repository secret is needed for an offline fixture run.

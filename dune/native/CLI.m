@@ -153,7 +153,7 @@ int MailCLI(NSArray *argv,MailHost **host){
              "  agent tools | agent call TOOL '{}'");
         return 0;
     }
-    if([cmd isEqual:@"--version"]){puts("mail 0.2.0 (Dune)");return 0;}
+    if([cmd isEqual:@"--version"]){puts("mail 0.2.0 (Blood)");return 0;}
     if(agent&&[At(args,1) isEqual:@"tools"])return Tools();
     NSString *tool=cmd;Row params=[NSMutableDictionary new];NSMutableArray *words=[NSMutableArray new];
     if(agent){

@@ -9,7 +9,7 @@ message offline. Changes sync when I’m back online.
 
 ## Try it without an account
 
-Use an Apple silicon Mac with macOS 15 or newer, Xcode, and the [Blood Dune SDK](dune/README.md).
+Use an Apple silicon Mac with macOS 15 or newer, Xcode, and the [Blood SDK](dune/README.md).
 The demo opens a sample inbox in a temporary folder.
 
 ```sh
