@@ -30,10 +30,7 @@ static BOOL SameThread(Record a,Record b){
     _work=dispatch_queue_create("org.erlin.mail.provider",DISPATCH_QUEUE_SERIAL);
     _foreground=dispatch_queue_create("org.erlin.mail.actions",DISPATCH_QUEUE_SERIAL);
     _settings=[Map(Parsed(ReadFile(Join(store.root,@"settings.json"),256*1024))) mutableCopy];
-    // Read the previous desktop preferences until the first save under the new name.
-    NSString *preferences=Join(store.root,@"blood-settings.json");
-    if(![NSFileManager.defaultManager fileExistsAtPath:preferences])preferences=Join(store.root,@"dune-settings.json");
-    [_settings addEntriesFromDictionary:Map(Parsed(ReadFile(preferences,256*1024)))];
+    [_settings addEntriesFromDictionary:Map(Parsed(ReadFile(Join(store.root,@"blood-settings.json"),256*1024)))];
     _bindings=[Map(Parsed(ReadFile(Join(store.root,@"shortcuts.json"),256*1024))) mutableCopy];
     [self loadBindings];
     _children=[NSMutableSet new];_temporary=[NSMutableArray new];
