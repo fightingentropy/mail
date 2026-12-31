@@ -28,6 +28,10 @@ Opening a copy makes no provider request. **Save copy** creates a new draft. Fur
 
 ## Build and test
 
+Both `dev` and `release` use direct ARM64. The app bundle includes the matching Blood runtime when needed. Hardened ad hoc packages require a standalone executable, so the build tries standalone ARM64 first.
+
+The build retries with LLVM only if Blood reports an unsupported ARM64 feature. Set `BLOOD_BACKEND=arm64` to prevent a retry or `BLOOD_BACKEND=llvm` to request LLVM at optimization level 3.
+
 ~~~sh
 ./tests/run.sh
 ./scripts/build.sh release
