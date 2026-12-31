@@ -9,7 +9,7 @@ message offline. Changes sync when I’m back online.
 
 ## Try it without an account
 
-Use an Apple silicon Mac with macOS 15 or newer, Xcode, and the [Blood SDK](dune/README.md).
+Use an Apple silicon Mac with macOS 15 or newer, Xcode, and the [Blood SDK](blood/README.md).
 The demo opens a sample inbox in a temporary folder.
 
 ```sh
@@ -53,10 +53,10 @@ in Worker secrets.
 
 ## Guides
 
-- [Mac guide](dune/README.md) covers shortcuts, attachments, account settings and the command line.
-- [JSON tools](dune/README.md#commands) can search mail and save drafts. Only the app can send, after you confirm.
+- [Mac guide](blood/README.md) covers shortcuts, attachments, account settings and the command line.
+- [JSON tools](blood/README.md#commands) can search mail and save drafts. Only the app can send, after you confirm.
 - [Design notes](docs/design.md) record the earlier client’s sync, search and performance.
-- [Development](dune/README.md#build-and-test) covers tests, screenshots and packaging.
+- [Development](blood/README.md#build-and-test) covers tests, screenshots and packaging.
 
 ## Credits
 
@@ -67,6 +67,6 @@ Miguel Piedrafita’s [Exo](https://github.com/m1guelpf/Exo) gave me the idea
 for the command palette, recipient suggestions, tracker blocking, unsubscribe
 button and folded quotes. I wrote the implementations here from scratch.
 
-[MIT licence](LICENSE) · [Implementation notes](dune/README.md)
+[MIT licence](LICENSE) · [Implementation notes](blood/README.md)
 
 Mail is independent of Google. Gmail is a trademark of Google LLC.

@@ -1,4 +1,4 @@
-> Historical Rust client at cec77ac. See [the current desktop guide](../dune/README.md) for building, testing and using Mail.
+> Historical Rust client at cec77ac. See [the current desktop guide](../blood/README.md) for building, testing and using Mail.
 
 # Mail for Mac
 

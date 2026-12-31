@@ -30,7 +30,10 @@ static BOOL SameThread(Record a,Record b){
     _work=dispatch_queue_create("org.erlin.mail.provider",DISPATCH_QUEUE_SERIAL);
     _foreground=dispatch_queue_create("org.erlin.mail.actions",DISPATCH_QUEUE_SERIAL);
     _settings=[Map(Parsed(ReadFile(Join(store.root,@"settings.json"),256*1024))) mutableCopy];
-    [_settings addEntriesFromDictionary:Map(Parsed(ReadFile(Join(store.root,@"dune-settings.json"),256*1024)))];
+    // Read the previous desktop preferences until the first save under the new name.
+    NSString *preferences=Join(store.root,@"blood-settings.json");
+    if(![NSFileManager.defaultManager fileExistsAtPath:preferences])preferences=Join(store.root,@"dune-settings.json");
+    [_settings addEntriesFromDictionary:Map(Parsed(ReadFile(preferences,256*1024)))];
     _bindings=[Map(Parsed(ReadFile(Join(store.root,@"shortcuts.json"),256*1024))) mutableCopy];
     [self loadBindings];
     _children=[NSMutableSet new];_temporary=[NSMutableArray new];
@@ -141,7 +144,7 @@ static BOOL SameThread(Record a,Record b){
 - (void)run:(NSUInteger)action item:(NSUInteger)item value:(NSString *)value{
     if(_closed)return;
     if(!action){
-        if(!_window&&(! _store.fixture||(_demo&&!Flag(NSProcessInfo.processInfo.environment[@"MAIL_DUNE_TEST"])))){
+        if(!_window&&(! _store.fixture||(_demo&&!Flag(NSProcessInfo.processInfo.environment[@"MAIL_BLOOD_TEST"])))){
             _window=NSApp.keyWindow?:NSApp.mainWindow;
             if(!_window)for(NSWindow *w in NSApp.windows)if([w.title isEqual:@"Mail"]){_window=w;break;}
             if(_window)[self keyboard];
@@ -190,10 +193,10 @@ static BOOL SameThread(Record a,Record b){
         }
         case 28:_limit+=120;[self refresh];break;
         case 29:_account=item?At(_accounts,item-1):nil;_label=@"INBOX";_index=0;_thread=nil;_query=@"";[self refresh];break;
-        case 36:_dark=!_dark;_settings[@"appearance"]=_dark?@"dark":@"light";SaveFile(Join(_store.root,@"dune-settings.json"),Json(_settings),YES);_revision++;break;
+        case 36:_dark=!_dark;_settings[@"appearance"]=_dark?@"dark":@"light";SaveFile(Join(_store.root,@"blood-settings.json"),Json(_settings),YES);_revision++;break;
         default:
             if(action==27&&item<_threads.count)[self select:item];
-            if(action==41||action==42||!_store.fixture||(_demo&&!Flag(NSProcessInfo.processInfo.environment[@"MAIL_DUNE_TEST"])))[self show:action item:item];
+            if(action==41||action==42||!_store.fixture||(_demo&&!Flag(NSProcessInfo.processInfo.environment[@"MAIL_BLOOD_TEST"])))[self show:action item:item];
             break;
     }
 }

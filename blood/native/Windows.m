@@ -81,7 +81,7 @@ static void Settings(MailHost *host){
     Row settings=[host.settings mutableCopy];
     for(NSUInteger i=0;i<3;i++)settings[keys[i]]=@([fields[i] state]==NSControlStateValueOn);
     settings[@"appearance"]=[fields[3] state]==NSControlStateValueOn?@"dark":@"light";
-    if(SaveFile(Join(host.store.root,@"dune-settings.json"),Json(settings),YES)){
+    if(SaveFile(Join(host.store.root,@"blood-settings.json"),Json(settings),YES)){
         host.settings=settings;host.dark=[settings[@"appearance"] isEqual:@"dark"];[host message:@"Settings saved"];
     }else [host message:@"Could not save settings."];
 }
@@ -191,7 +191,7 @@ static void Settings(MailHost *host){
         if(!SetPhoto(self.store.root,email,ReadFile(open.URL.path,24*1024*1024),YES)){[self message:@"Choose a supported image under 24 MB."];return;}
     }
     self.settings[[@"default-photo:" stringByAppendingString:email]]=@(!custom);
-    if(SaveFile(Join(self.store.root,@"dune-settings.json"),Json(self.settings),YES))[self message:@"Account photo updated"];
+    if(SaveFile(Join(self.store.root,@"blood-settings.json"),Json(self.settings),YES))[self message:@"Account photo updated"];
 }
 - (void)performMailAction:(NSMenuItem *)entry{
     NSArray *payload=entry.representedObject;

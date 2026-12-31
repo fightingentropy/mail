@@ -43,11 +43,11 @@ To package a distributable Mac bundle, use a stable signing identity trusted for
 ./tests/run.sh "$PWD/dist/Mail.app/Contents/MacOS/mail"
 ~~~
 
-The executable is `Contents/MacOS/mail` inside the app. Builds share the SDK's `std-store` and `${XDG_CACHE_HOME:-$HOME/.cache}/blood/objs` with other Blood projects. Each checkout stages sources and build receipts under `~/Library/Caches/org.erlin.mail.dune`. Set `MAIL_DUNE_CACHE` to an absolute directory outside the source checkout to relocate staging. Changing either the launcher or compiler invalidates executable reuse.
+The executable is `Contents/MacOS/mail` inside the app. Builds share the SDK's `std-store` and `${XDG_CACHE_HOME:-$HOME/.cache}/blood/objs` with other Blood projects. Each checkout stages sources and build receipts under `~/Library/Caches/org.erlin.mail.blood`. Set `MAIL_BLOOD_CACHE` to an absolute directory outside the source checkout to relocate staging. Changing either the launcher or compiler invalidates executable reuse.
 
 ## Accounts and storage
 
-The signed app uses bundle identifier `org.erlin.mail` and the existing profile directory `~/Library/Application Support/org.erlin.mail/`. The database remains `mail.sqlite3` at schema version 8. Old settings, shortcuts and profile photos are read in place. Desktop preferences are saved separately in `dune-settings.json`. Gmail refresh tokens and iCloud app-specific passwords stay in Keychain under the existing service and account identity.
+The signed app uses bundle identifier `org.erlin.mail` and the existing profile directory `~/Library/Application Support/org.erlin.mail/`. The database remains `mail.sqlite3` at schema version 8. Old settings, shortcuts and profile photos are read in place. Desktop preferences are saved separately in `blood-settings.json`. Gmail refresh tokens and iCloud app-specific passwords stay in Keychain under the existing service and account identity.
 
 Mail reads both the original `[start, end, url]` links and the named fields used by early Blood builds. New links use the original format, with start and end measured in UTF-8 bytes. An unfinished database upgrade rebuilds links from stored HTML in batches, without contacting the provider.
 

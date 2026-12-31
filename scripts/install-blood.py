@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILT = ROOT/"dune/dist/Mail.app"
+BUILT = ROOT/"blood/dist/Mail.app"
 APP = Path("/Applications/Mail.app")
 ID = "org.erlin.mail"
 
@@ -44,7 +44,7 @@ def smoke(app):
         rules = ('(version 1)(allow default)(deny network*)(deny file-write*)'
                  '(allow file-write* (subpath (param "WORK")) (literal "/dev/null"))')
         command = ["/usr/bin/sandbox-exec", "-D", f"WORK={profile.resolve()}", "-p", rules, exe]
-        env.update(MAIL_DUNE_TEST="1")
+        env.update(MAIL_BLOOD_TEST="1")
         screen = profile/"inbox.png"
         subprocess.run([*command,"--demo","--screenshot",screen],
                        env=env,cwd=profile,timeout=30,check=True)

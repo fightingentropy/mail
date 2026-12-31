@@ -5,8 +5,8 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 [[ $# == 1 && -f $1 && -x $1 ]] || fail "Usage: $0 /path/to/built-executable"
 project=$(cd "$(dirname "$0")/.." && pwd -P)
 identity="${MAIL_CODESIGN_IDENTITY:-Developer ID Application: Erlin Hoxha (T29NU9NCA2)}"
-[[ $identity != "-" || ${MAIL_DUNE_FIXTURE:-} == 1 ]] || fail "Use a stable code signing identity for Keychain access."
-sdk=${BLOOD_ROOT:-${DUNE_ROOT:-$HOME/.local/share/blood}}
+[[ $identity != "-" || ${MAIL_BLOOD_FIXTURE:-} == 1 ]] || fail "Use a stable code signing identity for Keychain access."
+sdk=${BLOOD_ROOT:-$HOME/.local/share/blood}
 name='Mail'
 bundle_id=org.erlin.mail
 dist="$project/dist"

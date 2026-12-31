@@ -142,7 +142,7 @@ int MailCLI(NSArray *argv,MailHost **host){
         [args addObject:arg];
     }
     NSString *cmd=Text(args.firstObject);
-    BOOL agent=[cmd isEqual:@"agent"],demo=Flag(flags[@"demo"]),fixture=demo||Flag(NSProcessInfo.processInfo.environment[@"MAIL_DUNE_FIXTURE"]);
+    BOOL agent=[cmd isEqual:@"agent"],demo=Flag(flags[@"demo"]),fixture=demo||Flag(NSProcessInfo.processInfo.environment[@"MAIL_BLOOD_FIXTURE"]);
     if(agent&&demo)return Failure(YES,@"invalid_arguments",@"Use a prepared profile with agent tools.");
     if(demo&&cmd.length)return Failure(NO,@"invalid_arguments",@"Use --demo to open an isolated sample mailbox.");
     if([cmd isEqual:@"--help"]||[cmd isEqual:@"-h"]){
@@ -184,7 +184,7 @@ int MailCLI(NSArray *argv,MailHost **host){
             return Failure(NO,@"invalid_arguments",@"Unknown command. Use mail --help.");
     }
     NSString *root=Text(flags[@"data-dir"]);
-    if(demo&&!Flag(NSProcessInfo.processInfo.environment[@"MAIL_DUNE_FIXTURE"])){
+    if(demo&&!Flag(NSProcessInfo.processInfo.environment[@"MAIL_BLOOD_FIXTURE"])){
         // SQLite refuses to traverse symlinks, including /var -> /private/var.
         // Resolve only the OS temp parent. Keep NOFOLLOW for the mailbox.
         NSString *parent=Text(NSProcessInfo.processInfo.environment[@"TMPDIR"]);
@@ -210,7 +210,7 @@ int MailCLI(NSArray *argv,MailHost **host){
         if(flags[@"demo-keys"]&&!demo)return Failure(NO,@"invalid_arguments",@"Use --demo for scripted input.");
         if(flags[@"screenshot"]&&!demo)return Failure(NO,@"invalid_arguments",@"Screenshots require --demo.");
         *host=[[MailHost alloc]initWithStore:store options:flags];
-        return demo&&Flag(NSProcessInfo.processInfo.environment[@"MAIL_DUNE_TEST"])?3:2;
+        return demo&&Flag(NSProcessInfo.processInfo.environment[@"MAIL_BLOOD_TEST"])?3:2;
     }
     Record account=store.accounts.firstObject;
     if([cmd isEqual:@"auth"]){

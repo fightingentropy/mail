@@ -19,16 +19,16 @@ project=$(cd "$(dirname "$0")/.." && pwd -P)
 if [[ ${GITHUB_ACTIONS:-} != true ]]; then export PATH="$HOME/.local/bin:$PATH"; fi
 launcher=$(type -P blood) || fail "Install the blood launcher on PATH."
 [[ $launcher == /* ]] || launcher="$PWD/$launcher"
-sdk=$(cd "${BLOOD_ROOT:-${DUNE_ROOT:-$HOME/.local/share/blood}}" && pwd -P) || fail "Set BLOOD_ROOT to the Blood SDK."
-source_tree=$(cd "${BLOOD_SOURCE:-${DUNE_SOURCE:-$sdk/src}}" && pwd -P) || fail "Set BLOOD_SOURCE to Blood's src directory."
-export BLOOD_ROOT="$sdk" DUNE_ROOT="$sdk" BLOOD_STD_STORE="$sdk/std-store"
+sdk=$(cd "${BLOOD_ROOT:-$HOME/.local/share/blood}" && pwd -P) || fail "Set BLOOD_ROOT to the Blood SDK."
+source_tree=$(cd "${BLOOD_SOURCE:-$sdk/src}" && pwd -P) || fail "Set BLOOD_SOURCE to Blood's src directory."
+export BLOOD_ROOT="$sdk" BLOOD_STD_STORE="$sdk/std-store"
 export BLOOD_OBJ_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/blood/objs"
 [[ -x $sdk/blood && -d $sdk/std-store ]] || fail "Incomplete SDK in $sdk"
 [[ -f $source_tree/std/package.blood && -f $source_tree/pkg/ui/package.blood ]] || fail "Missing std or pkg/ui in $source_tree"
 
 # Only staged sources, the build lock and executable receipts belong here.
 # The compiler stores are shared across projects and never rsynced.
-base=${MAIL_DUNE_CACHE:-$HOME/Library/Caches/org.erlin.mail.dune}
+base=${MAIL_BLOOD_CACHE:-$HOME/Library/Caches/org.erlin.mail.blood}
 [[ $base == /* && $base != / && $base/ != */../* ]] || fail "Choose an absolute cache directory."
 ancestor=$base
 while [[ ! -e $ancestor ]]; do ancestor=${ancestor%/*}; ancestor=${ancestor:-/}; done
@@ -116,7 +116,7 @@ artifact_key() {
 }
 inputs=$(build_key)
 reuse=0
-if [[ ${BLOOD_FORCE:-${DUNE_FORCE:-0}} != 1 && -x $output && -f $receipt && ! -L $receipt ]] &&
+if [[ ${BLOOD_FORCE:-0} != 1 && -x $output && -f $receipt && ! -L $receipt ]] &&
    digest=$(artifact_key) && [[ $(<"$receipt") == "$inputs"$'\n'"$digest" ]]; then
     reuse=1
 fi

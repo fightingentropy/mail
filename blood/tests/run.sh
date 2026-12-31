@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
-export MAIL_DUNE_FIXTURE=1 MAIL_DUNE_TEST=1
+export MAIL_BLOOD_FIXTURE=1 MAIL_BLOOD_TEST=1
 mkdir -p dist
 work=$(mktemp -d "$PWD/dist/tests.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT

@@ -347,7 +347,7 @@ static void Shortcuts(NSString *dir){
 }
 int main(int argc,const char **argv){
     @autoreleasepool{
-        EXPECT(argc==2&&Flag(NSProcessInfo.processInfo.environment[@"MAIL_DUNE_FIXTURE"]));
+        EXPECT(argc==2&&Flag(NSProcessInfo.processInfo.environment[@"MAIL_BLOOD_FIXTURE"]));
         NSString *root=@(argv[1]);EXPECT([root.lastPathComponent hasPrefix:@"tests."]);
         Schema(Join(root,@"schema"));ResumeRefresh(Join(root,@"refresh"));Seed(Join(root,@"cli"));MIME();
         Gmail(Join(root,@"gmail"));HeaderImport(Join(root,@"large"));Cloud(Join(root,@"icloud"));Shortcuts(Join(root,@"keyboard"));

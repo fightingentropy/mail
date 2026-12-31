@@ -29,8 +29,8 @@ if [[ $MAIL_CODESIGN_IDENTITY == - ]] && { "$install" || [[ -n $MAIL_NOTARY_PROF
     echo "A stable signature is required for installation or notarization." >&2
     exit 1
 fi
-dune/scripts/build.sh release --app
-app="$PWD/dune/dist/Mail.app"
+blood/scripts/build.sh release --app
+app="$PWD/blood/dist/Mail.app"
 if [[ -n $MAIL_NOTARY_PROFILE ]]; then
     tmp=$(mktemp -d)
     trap 'rm -f "$tmp/Mail.zip"; rmdir "$tmp"' EXIT
@@ -45,7 +45,7 @@ if "$install"; then
     publish+=(--install)
     target=/Applications/Mail.app
 fi
-/usr/bin/python3 -IB scripts/install-dune.py "${publish[@]}"
+/usr/bin/python3 -IB scripts/install-blood.py "${publish[@]}"
 if "$link_cli"; then
     cli="$HOME/.cargo/bin/mail"
     mkdir -p "$(dirname "$cli")"

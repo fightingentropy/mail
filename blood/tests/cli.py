@@ -7,7 +7,7 @@ import sys
 
 exe = Path(sys.argv[1]).resolve()
 root = Path(sys.argv[2])
-assert root.name.startswith("tests.") and os.environ["MAIL_DUNE_FIXTURE"] == "1"
+assert root.name.startswith("tests.") and os.environ["MAIL_BLOOD_FIXTURE"] == "1"
 mailbox = root / "cli"
 db = mailbox / "mail.sqlite3"
 initial = db.read_bytes()
