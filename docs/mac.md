@@ -101,7 +101,7 @@ only public HTTPS destinations and won’t follow redirects.
 ## Command line
 
 The command line uses the first account you connected. Check that
-`~/.cargo/bin` comes before `/usr/bin` in your `PATH` so the shell finds
+`~/.local/bin` comes before `/usr/bin` in your `PATH` so the shell finds
 this app’s `mail` command before the one that ships with macOS.
 
 ```sh

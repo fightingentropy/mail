@@ -25,7 +25,7 @@ Press `⌘K` to search. Use `j` and `k` to move between conversations,
 ## Use your own inbox
 
 Install the app in `/Applications` and link its command line to
-`~/.cargo/bin/mail`. Apple’s Mail stays in `/System/Applications`.
+`~/.local/bin/mail`. Apple’s Mail stays in `/System/Applications`.
 
 ```sh
 packaging/macos/build-app.sh --install --link-cli

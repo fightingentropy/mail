@@ -47,7 +47,7 @@ if "$install"; then
 fi
 /usr/bin/python3 -IB scripts/install-blood.py "${publish[@]}"
 if "$link_cli"; then
-    cli="$HOME/.cargo/bin/mail"
+    cli="$HOME/.local/bin/mail"
     mkdir -p "$(dirname "$cli")"
     if [[ -L "$cli" ]]; then
         previous=$(readlink "$cli")

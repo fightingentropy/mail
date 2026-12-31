@@ -419,7 +419,7 @@ Rules:
    `/Applications` and refuses to replace any other app of that name. It
    signs with a Developer ID when the keychain has one (hardened runtime,
    secure timestamp), so the Keychain remembers its approval across
-   rebuilds; `--link-cli` points `~/.cargo/bin/mail` at the app's binary so
+   rebuilds; `--link-cli` points `~/.local/bin/mail` at the app's binary so
    the terminal shares that identity; `--notarize <profile>` submits,
    staples and checks the app with Gatekeeper. The icon is drawn in code
    (`examples/render_icon.rs`). *Releases:* pushing a tag such as `v0.2.0`
