@@ -6,7 +6,7 @@ The main window, state updates, search, virtualized inbox and conversation view 
 
 ## Try the sample inbox
 
-On an Apple Silicon Mac with Xcode command line tools, run these commands from the directory containing this file. The build runs `blood` on `PATH`, preferring `~/.local/bin`. Set `BLOOD_ROOT` if the SDK is installed outside `~/.local/share/blood`. The build expects the SDK's source tree at `$BLOOD_ROOT/src`. Set `BLOOD_SOURCE` to override that path.
+On an Apple Silicon Mac, install Xcode Command Line Tools. Use [Anomaly Blood 0.0.29](../BLOOD.md) with the matching standard library and packages. Run these commands from the directory containing this file.
 
 ~~~sh
 ./scripts/build.sh check
@@ -28,9 +28,7 @@ Opening a copy makes no provider request. **Save copy** creates a new draft. Fur
 
 ## Build and test
 
-Both `dev` and `release` use direct ARM64. The app bundle includes the matching Blood runtime when needed. Hardened ad hoc packages require a standalone executable, so the build tries standalone ARM64 first.
-
-The build retries with LLVM only if Blood reports an unsupported ARM64 feature. Set `BLOOD_BACKEND=arm64` to prevent a retry or `BLOOD_BACKEND=llvm` to request LLVM at optimization level 3.
+The development build uses Blood’s `--dev` profile. Release builds use `--release --opt 3`.
 
 ~~~sh
 ./tests/run.sh
@@ -84,4 +82,4 @@ This port has been tested with synthetic mail. Real OAuth, Keychain migration pr
 
 ## Continuous integration
 
-The Apple silicon job always runs native, provider and migration checks. To run the packaged Blood UI and CLI on hosted runners, set repository variables `BLOOD_SDK_URL` and `BLOOD_SDK_SHA256` to an HTTPS archive and its digest. The tar.gz must contain the SDK including `blood`, `std-store`, licenses and a matching `src` tree at its root. The setup script puts the pinned toolchain on `PATH` and uses its `blood-m4` launcher when available. The release workflow requires these variables and verifies the tag against the bundle version. Local builds use the installed SDK. No repository secret is needed for an offline fixture run.
+The Apple Silicon CI and release jobs verify Anomaly’s compiler and library source downloads against the SHA-256 digests in `scripts/ci-sdk.sh` before building and packaging.
